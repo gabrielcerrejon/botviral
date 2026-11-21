@@ -1,5 +1,6 @@
 import type { UserSettings } from "@/lib/app-types";
 import { opportunitiesStorageKey, type ContentOpportunity } from "@/lib/content-opportunities";
+import { defaultUserSettings, normalizeSocialAccounts, normalizeUserId } from "@/lib/firebase-schema";
 import { normalizeFlowAccounts } from "@/lib/flow-accounts";
 
 const SETTINGS_STORAGE_KEY = "content-maxxer:profile";
@@ -37,7 +38,7 @@ export class LocalDemoOpportunityRepository implements ContentOpportunityReposit
   }
 }
 
-/** Persistence boundary for profile and Flow account associations; swappable for Firestore. */
+/** Persistence boundary for profile, social handles, and Flow accounts; swappable for Firestore. */
 export interface UserSettingsRepository {
   loadSettings(): Promise<UserSettings | null>;
   saveSettings(settings: UserSettings): Promise<void>;
@@ -50,9 +51,17 @@ export class LocalUserSettingsRepository implements UserSettingsRepository {
       const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<UserSettings>;
+      const isLegacyPlaceholder = !parsed.userId && parsed.displayName?.trim() === "Javier M.";
       return {
-        displayName: parsed.displayName?.trim() || "",
+        userId: normalizeUserId(parsed.userId),
+        displayName: isLegacyPlaceholder
+          ? defaultUserSettings.displayName
+          : parsed.displayName?.trim() || defaultUserSettings.displayName,
+        workspaceName: parsed.workspaceName?.trim() || defaultUserSettings.workspaceName,
+        email: parsed.email?.trim().toLowerCase() || "",
         flowAccounts: normalizeFlowAccounts(parsed.flowAccounts),
+        socialAccounts: normalizeSocialAccounts(parsed.socialAccounts),
+        updatedAt: parsed.updatedAt || "",
       };
     } catch {
       return null;
@@ -65,8 +74,13 @@ export class LocalUserSettingsRepository implements UserSettingsRepository {
       window.localStorage.setItem(
         SETTINGS_STORAGE_KEY,
         JSON.stringify({
-          displayName: settings.displayName.trim(),
+          userId: normalizeUserId(settings.userId),
+          displayName: settings.displayName.trim() || defaultUserSettings.displayName,
+          workspaceName: settings.workspaceName.trim() || defaultUserSettings.workspaceName,
+          email: settings.email.trim().toLowerCase(),
           flowAccounts: normalizeFlowAccounts(settings.flowAccounts),
+          socialAccounts: normalizeSocialAccounts(settings.socialAccounts),
+          updatedAt: settings.updatedAt || new Date().toISOString(),
         }),
       );
     } catch {

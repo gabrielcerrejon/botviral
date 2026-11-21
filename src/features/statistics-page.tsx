@@ -1,8 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Activity, ArrowUpRight, Database, Radar, ScanSearch, TrendingUp } from "lucide-react";
-import { contentCategories, type ContentOpportunity } from "@/lib/content-opportunities";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Link2 } from "lucide-react";
+import {
+  ViewsByAccountTable,
+  ViewsByAppGrid,
+  ViewsBySectionChart,
+  ViewsEvolutionChart,
+} from "@/components/analytics/analytics-charts";
+import { BrandLogo } from "@/components/ui/brand-logos";
+import {
+  apiConnectionGuides,
+  buildPreviewAnalytics,
+  type ApiGuideKey,
+  type TimeWindowDays,
+} from "@/lib/analytics-guides";
+import type { AppSection, UserSettings } from "@/lib/app-types";
+import { contentCategories, type ContentCategory, type ContentOpportunity } from "@/lib/content-opportunities";
+import type { SocialPlatform } from "@/lib/firebase-schema";
 
 type IntegrationStatusItem = {
   key: string;
@@ -11,9 +26,27 @@ type IntegrationStatusItem = {
   configured: boolean;
 };
 
-export function StatisticsPage({ opportunities }: { opportunities: ContentOpportunity[] }) {
+const timeWindows: TimeWindowDays[] = [7, 14, 30, 90];
+
+export function StatisticsPage({
+  opportunities,
+  settings,
+  go,
+  notify,
+}: {
+  opportunities: ContentOpportunity[];
+  settings: UserSettings;
+  go: (page: AppSection, category?: ContentCategory) => void;
+  notify: (message: string) => void;
+}) {
   const [integrations, setIntegrations] = useState<IntegrationStatusItem[]>([]);
   const [checked, setChecked] = useState(false);
+  const [days, setDays] = useState<TimeWindowDays>(30);
+  const [platformFilter, setPlatformFilter] = useState<SocialPlatform | "all">("all");
+  const [sectionFilter, setSectionFilter] = useState<ContentCategory | "all">("all");
+  const [accountFilter, setAccountFilter] = useState<string>("all");
+  const [previewMode, setPreviewMode] = useState(false);
+  const [activeGuide, setActiveGuide] = useState<ApiGuideKey>("youtube");
 
   useEffect(() => {
     let cancelled = false;
@@ -34,18 +67,313 @@ export function StatisticsPage({ opportunities }: { opportunities: ContentOpport
     };
   }, []);
 
-  const byKey = new Map(integrations.map((item) => [item.key, item.configured]));
-  const configuredCount = integrations.filter((item) => item.configured).length;
-  const discoveryReady = Boolean(byKey.get("youtube") || byKey.get("tiktok") || byKey.get("instagram"));
-  const aiBotReady = Boolean(byKey.get("aiBot") || byKey.get("gemini"));
-  const firestoreReady = Boolean(byKey.get("firestore"));
+  const configuredByKey = useMemo(
+    () => new Map(integrations.map((item) => [item.key, item.configured])),
+    [integrations],
+  );
+
+  const statsConfiguredMap: Record<SocialPlatform, boolean> = {
+    youtube: Boolean(configuredByKey.get("youtube")),
+    tiktok: Boolean(configuredByKey.get("tiktok")),
+    instagram: Boolean(configuredByKey.get("instagram") && configuredByKey.get("meta")),
+  };
+
+  const missingStatsPlatforms: string[] = [];
+  if (!statsConfiguredMap.youtube) missingStatsPlatforms.push("YouTube Data API");
+  if (!statsConfiguredMap.tiktok) missingStatsPlatforms.push("TikTok API");
+  if (!statsConfiguredMap.instagram) missingStatsPlatforms.push("Instagram Graph API");
+
+  const hasAnyStatsApi =
+    statsConfiguredMap.youtube || statsConfiguredMap.tiktok || statsConfiguredMap.instagram;
+  const firestoreReady = Boolean(configuredByKey.get("firestore"));
+  const aiBotReady = Boolean(configuredByKey.get("aiBot") || configuredByKey.get("gemini"));
+  const activeProvidersCount = integrations.filter((item) => item.configured).length;
+
+  const accountOptions = useMemo(
+    () =>
+      settings.socialAccounts.filter((acc) => {
+        if (platformFilter !== "all" && acc.platform !== platformFilter) return false;
+        if (sectionFilter !== "all" && acc.section !== sectionFilter) return false;
+        return true;
+      }),
+    [settings.socialAccounts, platformFilter, sectionFilter],
+  );
+
+  const effectiveAccountFilter =
+    accountFilter !== "all" && accountOptions.some((acc) => acc.id === accountFilter)
+      ? accountFilter
+      : "all";
+
+  const dataset = useMemo(
+    () =>
+      buildPreviewAnalytics(settings, days, {
+        platform: platformFilter,
+        section: sectionFilter,
+        accountId: effectiveAccountFilter,
+      }),
+    [settings, days, platformFilter, sectionFilter, effectiveAccountFilter],
+  );
+
+  const currentGuide =
+    apiConnectionGuides.find((guide) => guide.key === activeGuide) ?? apiConnectionGuides[0];
+
+  function guideStatus(key: ApiGuideKey): boolean {
+    if (key === "youtube") return statsConfiguredMap.youtube;
+    if (key === "tiktok") return statsConfiguredMap.tiktok;
+    if (key === "instagram") return statsConfiguredMap.instagram;
+    if (key === "firestore") return firestoreReady;
+    return aiBotReady;
+  }
+
+  function jumpToGuide(key: ApiGuideKey) {
+    setActiveGuide(key);
+    document.getElementById("api-tutorials")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function copyEnvVars(vars: string[]) {
+    const text = vars.map((name) => `${name}=`).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Variables de entorno copiadas.");
+    } catch {
+      notify("No se pudo copiar automáticamente; copia las variables manualmente.");
+    }
+  }
 
   return <>
-    <section className="page-title new-page-title"><div><span className="eyebrow">ANALÍTICA / ESTADO DEL SISTEMA</span><h1>Estadísticas<span className="title-period">.</span></h1><p className="subtitle">Panel preparado para métricas reales cuando conectemos fuentes, analizador y base de datos.</p></div><div className="date-stamp"><span>ESTADO</span><b>FASE <small>01</small></b></div></section>
-    <div className="stats-readiness"><div className="readiness-mark"><Activity size={22}/></div><div><span className="eyebrow">MÉTRICAS REALES AÚN NO CONECTADAS</span><h2>Las señales de viralidad necesitan datos de origen.</h2><p>Esta pantalla no inventa visualizaciones: hoy muestra el volumen de ideas de demostración. Las tasas de retención, comentarios, alcance y crecimiento aparecerán al conectar las APIs de YouTube, TikTok, Instagram, el bot de IA y Firestore.</p></div><span className="readiness-badge">{configuredCount > 0 ? `${configuredCount} ACTIVAS` : "DEMO"}</span></div>
-    <div className="new-stat-grid statistics-snapshot"><div className="new-stat"><span>IDEAS PREPARADAS</span><b>{String(opportunities.length).padStart(2, "0")}</b><small>Contenido de ejemplo</small></div><div className="new-stat"><span>IDIOMAS</span><b>02</b><small>Español / English</small></div><div className="new-stat"><span>SECCIONES</span><b>03</b><small>5 ideas por idioma</small></div><div className="new-stat"><span>FUENTES EN VIVO</span><b>{String(configuredCount).padStart(2, "0")}</b><small>{checked ? (configuredCount > 0 ? "Proveedores configurados" : "Pendiente de conexión") : "Comprobando /api/integrations"}</small></div></div>
-    <section className="statistics-sections"><div className="section-heading"><div><span className="eyebrow">VOLUMEN DE CONTENIDO</span><h2>Resumen por sección</h2></div><span className="section-index">{opportunities.length} ITEMS / DEMO</span></div>{contentCategories.map((category, i) => { const list = opportunities.filter((item) => item.category === category); return <div className="statistics-row" key={category}><span className="statistics-row-index">0{i + 1}</span><b>{category}</b><div className="statistics-bars"><i style={{ width: `${Math.min(100, list.length * 10)}%` }}/></div><span>{list.length} IDEAS</span><span>ES {list.filter((item) => item.language === "es").length} / EN {list.filter((item) => item.language === "en").length}</span></div>; })}</section>
-    <section className="metrics-roadmap"><div className="section-heading"><div><span className="eyebrow">PREPARADO PARA CONECTAR</span><h2>Métricas del analizador</h2></div><span className="section-index">02 — 05</span></div><div className="roadmap-grid"><div><ScanSearch size={17}/><b>Descubrimiento & Estadísticas</b><p>YouTube, TikTok, Instagram y Twitch: vistas, comentarios, alcance y crecimiento observado.</p><span>{discoveryReady ? "LISTO · APIS SOCIALES" : "PENDIENTE · YOUTUBE / TIKTOK / IG"}</span></div><div><TrendingUp size={17}/><b>Velocidad</b><p>Visualizaciones y comentarios por hora, normalizados por antigüedad.</p><span>{discoveryReady ? "LISTO · SNAPSHOTS" : "PENDIENTE · HISTÓRICO"}</span></div><div><Radar size={17}/><b>Bot de IA & Señal viral</b><p>Síntesis de oportunidades, prompts por tramos y puntuación sobre señales reales.</p><span>{aiBotReady ? "LISTO · AI BOT / GEMINI" : "PENDIENTE · AI BOT / GEMINI"}</span></div><div><Database size={17}/><b>Persistencia</b><p>Histórico de ideas, snapshots, cuentas Flow y resultados de publicación.</p><span>{firestoreReady ? "LISTO · FIRESTORE" : "PENDIENTE · FIRESTORE"}</span></div></div></section>
-    <p className="statistics-footer"><ArrowUpRight size={13}/> La capa de contratos y el registro de proveedores existente se conserva como punto de conexión.</p>
+    <section className="page-title new-page-title">
+      <div>
+        <span className="eyebrow">ANALÍTICA / EVOLUCIÓN Y CONECTORES</span>
+        <h1>Estadísticas<span className="title-period">.</span></h1>
+        <p className="subtitle">
+          Evolución de visitas por aplicación, cuenta y sección de {settings.displayName} ({settings.workspaceName}).
+        </p>
+      </div>
+      <div className="date-stamp">
+        <span>APIS ACTIVAS</span>
+        <b>{String(activeProvidersCount).padStart(2, "0")} <small>/ {integrations.length || 12}</small></b>
+      </div>
+    </section>
+
+    {missingStatsPlatforms.length > 0 && (
+      <div className="stats-alert-banner" role="status">
+        <div className="stats-alert-icon"><AlertTriangle size={20} /></div>
+        <div className="stats-alert-copy">
+          <span className="eyebrow">FALTA CONEXIÓN CON LAS APIS DE ESTADÍSTICAS</span>
+          <h2>
+            {hasAnyStatsApi
+              ? `Faltan conexiones por activar: ${missingStatsPlatforms.join(", ")}.`
+              : "Las APIs de estadísticas todavía no están conectadas."}
+          </h2>
+          <p>
+            {checked
+              ? `No se mostrarán métricas reales inventadas mientras falte la conexión de ${missingStatsPlatforms.join(", ")}${!firestoreReady ? " y Cloud Firestore" : ""}. Revisa los tutoriales abajo para añadir las credenciales en tu servidor.`
+              : "Comprobando el estado de las integraciones en /api/integrations…"}
+          </p>
+          <div className="stats-alert-actions">
+            <button type="button" className="button primary compact" onClick={() => jumpToGuide("youtube")}>
+              <Link2 size={14} /> Cómo conectar las APIs
+            </button>
+            <button
+              type="button"
+              className="button secondary compact"
+              onClick={() => setPreviewMode((current) => !current)}
+            >
+              {previewMode ? <EyeOff size={14} /> : <Eye size={14} />}
+              {previewMode ? "Ocultar vista previa" : "Ver ejemplo interactivo"}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    <section className="stats-filters-bar" aria-label="Filtros de analítica">
+      <div className="filter-group">
+        <span className="filter-label">PERIODO</span>
+        <div className="filter-pills">
+          {timeWindows.map((win) => (
+            <button
+              type="button"
+              key={win}
+              className={days === win ? "active" : ""}
+              onClick={() => setDays(win)}
+            >
+              {win}D
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="filter-group">
+        <span className="filter-label">APLICACIÓN</span>
+        <div className="filter-pills">
+          {(["all", "youtube", "tiktok", "instagram"] as const).map((plat) => (
+            <button
+              type="button"
+              key={plat}
+              className={platformFilter === plat ? "active" : ""}
+              onClick={() => setPlatformFilter(plat)}
+            >
+              {plat === "all" ? "Todas" : plat === "youtube" ? "YouTube" : plat === "tiktok" ? "TikTok" : "Instagram"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="filter-group">
+        <span className="filter-label">SECCIÓN</span>
+        <div className="filter-pills">
+          <button
+            type="button"
+            className={sectionFilter === "all" ? "active" : ""}
+            onClick={() => setSectionFilter("all")}
+          >
+            Todas
+          </button>
+          {contentCategories.map((cat) => (
+            <button
+              type="button"
+              key={cat}
+              className={sectionFilter === cat ? "active" : ""}
+              onClick={() => setSectionFilter(cat)}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <label className="filter-select-wrap">
+        <span className="filter-label">CUENTA</span>
+        <select
+          value={effectiveAccountFilter}
+          onChange={(event) => setAccountFilter(event.target.value)}
+          aria-label="Filtrar por cuenta social"
+        >
+          <option value="all">Todas las cuentas ({accountOptions.length})</option>
+          {accountOptions.map((acc) => (
+            <option key={acc.id} value={acc.id}>
+              {acc.label}{acc.handle ? ` (${acc.handle})` : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+    </section>
+
+    <ViewsEvolutionChart
+      series={dataset.series}
+      selectedPlatform={platformFilter}
+      hasLiveStats={hasAnyStatsApi}
+      previewMode={previewMode}
+      missingPlatforms={missingStatsPlatforms}
+      onEnablePreview={() => setPreviewMode(true)}
+      onJumpToTutorials={() => jumpToGuide("youtube")}
+    />
+
+    <ViewsByAppGrid
+      byApp={dataset.byApp}
+      configuredMap={statsConfiguredMap}
+      previewMode={previewMode}
+      onSelectTutorial={jumpToGuide}
+    />
+
+    <div className="analytics-two-col">
+      <ViewsByAccountTable
+        userId={settings.userId}
+        rows={dataset.byAccount}
+        configuredMap={statsConfiguredMap}
+        previewMode={previewMode}
+        onOpenProfile={() => go("Profile")}
+      />
+
+      <ViewsBySectionChart
+        rows={dataset.bySection}
+        opportunities={opportunities}
+        hasLiveStats={hasAnyStatsApi}
+        previewMode={previewMode}
+      />
+    </div>
+
+    <section id="api-tutorials" className="api-tutorials-section">
+      <div className="section-heading">
+        <div>
+          <span className="eyebrow">GUÍA DE INTEGRACIÓN Y DOCUMENTACIÓN</span>
+          <h2>Tutorial: cómo conectar cada API</h2>
+        </div>
+        <span className="section-index">05 CONECTORES</span>
+      </div>
+
+      <div className="api-tutorial-tabs" role="tablist" aria-label="Elegir API">
+        {apiConnectionGuides.map((guide) => {
+          const connected = guideStatus(guide.key);
+          return (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeGuide === guide.key}
+              className={activeGuide === guide.key ? "active" : ""}
+              key={guide.key}
+              onClick={() => setActiveGuide(guide.key)}
+            >
+              <BrandLogo brand={guide.brand} size="sm" />
+              <span>
+                <b>{guide.title}</b>
+                <small className={connected ? "ok" : "missing"}>
+                  {connected ? "Conectada" : "Falta conexión"}
+                </small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <article className="api-tutorial-panel" role="tabpanel">
+        <div className="api-tutorial-head">
+          <div className="api-tutorial-title">
+            <BrandLogo brand={currentGuide.brand} size="md" />
+            <div>
+              <h3>{currentGuide.title}</h3>
+              <p>{currentGuide.summary}</p>
+            </div>
+          </div>
+          <span className={guideStatus(currentGuide.key) ? "status-pill-ok" : "status-pill-missing"}>
+            {guideStatus(currentGuide.key) ? (
+              <><CheckCircle2 size={13} /> CONECTADA</>
+            ) : (
+              <><AlertTriangle size={13} /> FALTA CONEXIÓN</>
+            )}
+          </span>
+        </div>
+
+        <ol className="api-steps-list">
+          {currentGuide.steps.map((step, index) => (
+            <li key={index}>
+              <span>0{index + 1}</span>
+              <p>{step}</p>
+            </li>
+          ))}
+        </ol>
+
+        <div className="api-env-box">
+          <div>
+            <span className="eyebrow">VARIABLES EN SERVIDOR (.ENV.LOCAL / VERCEL)</span>
+            <code>{currentGuide.envVars.map((name) => `${name}=`).join("  ·  ")}</code>
+          </div>
+          <div className="api-tutorial-actions">
+            <button type="button" className="button secondary compact" onClick={() => copyEnvVars(currentGuide.envVars)}>
+              <Copy size={13} /> Copiar variables
+            </button>
+            <a
+              className="button primary compact api-official-link"
+              href={currentGuide.officialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              + Información oficial <ExternalLink size={13} />
+            </a>
+          </div>
+        </div>
+      </article>
+    </section>
   </>;
 }

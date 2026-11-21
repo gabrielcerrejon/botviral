@@ -1,12 +1,15 @@
 import type { FlowAccount } from "@/lib/app-types";
+import type { ContentCategory } from "@/lib/content-opportunities";
 
 export const FLOW_DASHBOARD_BASE_URL = "https://flow.google.com/";
 export const FLOW_ACCOUNT_SLOTS = 3;
 
+const defaultSectionOrder: ContentCategory[] = ["Personal", "Ciencia", "Videojuegos"];
+
 export const defaultFlowAccounts: FlowAccount[] = [
-  { id: "flow-1", slot: 0, name: "Cuenta Google 1", email: "" },
-  { id: "flow-2", slot: 1, name: "Cuenta Google 2", email: "" },
-  { id: "flow-3", slot: 2, name: "Cuenta Google 3", email: "" },
+  { id: "flow-1", slot: 0, name: "Cuenta Google 1", email: "", assignedSection: "Personal" },
+  { id: "flow-2", slot: 1, name: "Cuenta Google 2", email: "", assignedSection: "Ciencia" },
+  { id: "flow-3", slot: 2, name: "Cuenta Google 3", email: "", assignedSection: "Videojuegos" },
 ];
 
 /** Normalizes a Google account email for consistent comparison and URL routing. */
@@ -34,6 +37,10 @@ export function normalizeFlowAccounts(input?: Partial<FlowAccount>[]): FlowAccou
     const fallback = defaultFlowAccounts[index];
     const source = input?.[index];
     const name = source?.name?.trim() || fallback.name;
+    const assignedSection =
+      source?.assignedSection && defaultSectionOrder.includes(source.assignedSection)
+        ? source.assignedSection
+        : fallback.assignedSection;
     let email = normalizeFlowEmail(source?.email ?? "");
     if (email) {
       if (seenEmails.has(email)) {
@@ -47,6 +54,7 @@ export function normalizeFlowAccounts(input?: Partial<FlowAccount>[]): FlowAccou
       slot: index,
       name,
       email,
+      assignedSection,
     };
   });
 }
