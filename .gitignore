@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.next-content-maxxer/
+.env.local
+*.tsbuildinfo
+# Temporary handoff from the concurrent Claude task; keep outside the canonical app until reviewed.
+LEONIDA-INTELLIGENCE/
+# Local agent IDE rules/skills; keep out of the viralbot repository.
+.agents/
