@@ -115,9 +115,53 @@ a {
   display: flex;
   min-height: 78px;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   padding: 13px 17px;
   border-bottom: 1px solid var(--ink);
+}
+
+.botviral-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.botviral-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.botviral-mark i {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.botviral-wordmark {
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 760;
+  letter-spacing: -0.055em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.botviral-wordmark em {
+  color: var(--blue);
+  font-style: normal;
 }
 
 .brand-wordmark {
@@ -2868,9 +2912,30 @@ a {
 /* Borderless grid-free shortcuts surface */
 .quick-links-surface {
   display: grid;
-  gap: 18px;
-  padding: 14px 4px;
+  gap: 14px;
+  padding: 12px 4px;
   background: var(--paper);
+}
+.shortcut-single-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+.shortcut-single-row .quick-link {
+  min-height: 54px;
+  padding: 8px 6px;
+  gap: 7px;
+}
+.shortcut-single-row .quick-link-copy {
+  flex: 1 1 auto;
+}
+.shortcut-single-row .quick-link small {
+  max-width: none;
+  font-size: 9px;
+}
+.shortcut-single-row .quick-link-arrow {
+  display: none;
 }
 .shortcut-apps-row {
   display: grid;
@@ -3455,6 +3520,7 @@ a {
 @keyframes reveal-stage { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (max-width: 1180px) {
+  .shortcut-single-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .shortcut-apps-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shortcut-flow-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .api-tutorial-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -3647,6 +3713,20 @@ a {
   .section-index { font-size: 10px; }
 
   .quick-links-surface { gap: 12px; padding: 10px 0; }
+  .shortcut-single-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .shortcut-single-row .quick-link {
+    min-height: 76px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 4px;
+    text-align: center;
+  }
+  .shortcut-single-row .quick-link-copy { width: 100%; }
+  .shortcut-single-row .quick-link b { justify-content: center; font-size: 11px; }
+  .shortcut-single-row .quick-link small,
+  .shortcut-single-row .quick-link-arrow { display: none; }
   .shortcut-apps-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .shortcut-apps-row .quick-link {
     min-height: 76px;

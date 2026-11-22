@@ -88,12 +88,19 @@ export function AuthScreen({ onContinueGuest }: { onContinueGuest: () => void })
 
   return (
     <div className="auth-screen">
-      <section className="auth-card" aria-label="Acceso a Content Maxxer">
+      <section className="auth-card" aria-label="Acceso a BotViral">
         <div className="auth-brand">
-          <div className="brand-mark"><span>CM</span><i /></div>
-          <div>
-            <b>CONTENT<span>MAXXER</span></b>
-            <small>CUENTA PERSONAL Y FIRESTORE</small>
+          <div className="botviral-logo" aria-label="BotViral">
+            <span className="botviral-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+                <path d="M6.5 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />
+              </svg>
+              <i />
+            </span>
+            <span className="botviral-wordmark">
+              Bot<span>Viral</span>
+              <em>.</em>
+            </span>
           </div>
         </div>
 

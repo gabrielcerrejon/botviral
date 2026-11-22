@@ -355,7 +355,7 @@ export default function ContentDesk() {
       .map((part) => part[0])
       .slice(0, 2)
       .join("")
-      .toUpperCase() || "CM";
+      .toUpperCase() || "BV";
   const storageLabel = authUser
     ? firestoreSynced
       ? "FIRESTORE · ACTIVO"
@@ -375,15 +375,17 @@ export default function ContentDesk() {
         aria-label="Navegación principal"
       >
         <div className="brand">
-          <div className="brand-mark">
-            <span>CM</span>
-            <i />
-          </div>
-          <div>
-            <b>
-              CONTENT<span>MAXXER</span>
-            </b>
-            <small>IDEA → STORYBOARD</small>
+          <div className="botviral-logo" aria-label="BotViral">
+            <span className="botviral-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+                <path d="M6.5 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />
+              </svg>
+              <i />
+            </span>
+            <span className="botviral-wordmark">
+              Bot<span>Viral</span>
+              <em>.</em>
+            </span>
           </div>
           <button
             type="button"
@@ -445,7 +447,7 @@ export default function ContentDesk() {
             </button>
             <div className="breadcrumbs">
               <span className="mobile-brand-badge" aria-hidden="true">
-                CM
+                BV
               </span>
               <span>{settings.workspaceName.toUpperCase()}</span>
               <b>/</b>

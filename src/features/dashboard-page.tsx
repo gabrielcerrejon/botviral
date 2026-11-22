@@ -11,10 +11,9 @@ const appShortcuts: {
   brand: BrandKind;
   className: string;
 }[] = [
-  { label: "ChatGPT", description: "Asistente de guion", href: "https://chatgpt.com/", brand: "chatgpt", className: "shortcut-chatgpt" },
   { label: "YouTube", description: "Canal y Shorts", href: "https://www.youtube.com/", brand: "youtube", className: "shortcut-youtube" },
-  { label: "Instagram", description: "Reels e insights", href: "https://www.instagram.com/", brand: "instagram", className: "shortcut-instagram" },
   { label: "TikTok", description: "Tendencias y clips", href: "https://www.tiktok.com/", brand: "tiktok", className: "shortcut-tiktok" },
+  { label: "Instagram", description: "Reels e insights", href: "https://www.instagram.com/", brand: "instagram", className: "shortcut-instagram" },
 ];
 
 const categoryIcon: Record<ContentCategory, typeof UserRound> = {
@@ -48,22 +47,9 @@ export function DashboardPage({
     </div>
 
     <section className="quick-links-section">
-      <div className="section-heading"><div><span className="eyebrow">HERRAMIENTAS Y CUENTAS</span><h2>Accesos directos</h2></div><span className="section-index">01 — 07</span></div>
+      <div className="section-heading"><div><span className="eyebrow">HERRAMIENTAS Y CUENTAS</span><h2>Accesos directos</h2></div><span className="section-index">01 — 06</span></div>
       <div className="quick-links-surface">
-        <div className="shortcut-apps-row">
-          {appShortcuts.map(({ label, description, href, brand, className }) => (
-            <a className={`quick-link quick-link-app ${className}`} href={href} target="_blank" rel="noopener noreferrer" key={label}>
-              <BrandLogo brand={brand} size="md" />
-              <span className="quick-link-copy">
-                <b><span className="quick-link-title">{label}</span></b>
-                <small>{description}</small>
-              </span>
-              <ArrowUpRight size={15} className="quick-link-arrow" />
-            </a>
-          ))}
-        </div>
-
-        <div className="shortcut-flow-row" aria-label="Cuentas de Google Flow">
+        <div className="shortcut-single-row" aria-label="Accesos directos a redes y Google Flow">
           {flowAccounts.map((account, index) => {
             const href = getFlowDashboardUrl(account, index);
             const display = getFlowAccountDisplay(account, index);
@@ -77,7 +63,7 @@ export function DashboardPage({
                 data-flow-account={account.id ?? `flow-${index + 1}`}
                 title={display.tooltip}
               >
-                <BrandLogo brand="flow" slot={index} size="md" />
+                <BrandLogo brand="flow" slot={index} size="sm" />
                 <span className="quick-link-copy">
                   <b>
                     <span className="quick-link-title">{display.title}</span>
@@ -85,10 +71,21 @@ export function DashboardPage({
                   </b>
                   <small>{display.subtitle}</small>
                 </span>
-                <ArrowUpRight size={15} className="quick-link-arrow" />
+                <ArrowUpRight size={14} className="quick-link-arrow" />
               </a>
             );
           })}
+
+          {appShortcuts.map(({ label, description, href, brand, className }) => (
+            <a className={`quick-link quick-link-app ${className}`} href={href} target="_blank" rel="noopener noreferrer" key={label}>
+              <BrandLogo brand={brand} size="sm" />
+              <span className="quick-link-copy">
+                <b><span className="quick-link-title">{label}</span></b>
+                <small>{description}</small>
+              </span>
+              <ArrowUpRight size={14} className="quick-link-arrow" />
+            </a>
+          ))}
         </div>
       </div>
       <p className="micro-note">Cada acceso directo de Google Flow abre su propia cuenta mediante AccountChooser / authuser (sesiones 1–3 independientes).</p>
