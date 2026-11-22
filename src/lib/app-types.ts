@@ -18,5 +18,6 @@ export type UserSettings = {
   email: string;
   flowAccounts: FlowAccount[];
   socialAccounts: SocialAccountConfig[];
+  createdAt?: string;
   updatedAt?: string;
 };

@@ -120,59 +120,19 @@ a {
   border-bottom: 1px solid var(--ink);
 }
 
-.brand-mark {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 auto;
-  place-items: center;
-  position: relative;
-  color: white;
-  background: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: -0.08em;
+.brand-wordmark {
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 760;
+  letter-spacing: -0.075em;
+  line-height: 1;
 }
 
-.brand-mark i {
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 5px;
-  height: 5px;
-  background: var(--blue);
-}
-
-.brand > div:nth-child(2) {
-  min-width: 0;
-}
-
-.brand b,
-.brand small,
 .workspace-chip b,
 .workspace-chip small,
 .profile b,
 .profile small {
   display: block;
-}
-
-.brand b {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: -0.045em;
-  white-space: nowrap;
-}
-
-.brand b span {
-  color: var(--blue);
-}
-
-.brand small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  font-size: 8px;
-  letter-spacing: 0.13em;
 }
 
 .workspace-switch,
@@ -590,9 +550,12 @@ a {
 .top-avatar {
   width: 31px;
   height: 31px;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
   color: white;
   background: var(--blue);
   font-size: 9px;
+  box-shadow: 0 0 0 2px var(--paper);
 }
 
 .page-content {
@@ -2750,7 +2713,7 @@ a {
   :root { --page-gutter: 15px; }
   body { font-size: 13px; background-size: 54px 54px; }
   .brand { padding-inline: 14px; }
-  .brand b { font-size: 10px; }
+  .brand-wordmark { font-size: 19px; }
   .nav-group { margin-right: 5px; }
   .nav-item { min-height: 38px; padding-inline: 7px; }
   .nav-item span { font-size: 8px; }
@@ -3336,6 +3299,159 @@ a {
 .profile-save-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 19px; }
 .profile-save-row > span svg { color: var(--green); }
 
+/* Multi-user Firebase Auth & Firestore Status */
+.auth-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.auth-card {
+  width: min(100%, 440px);
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  box-shadow: 7px 7px 0 var(--blue);
+}
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.auth-brand .brand-mark {
+  display: grid;
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: white;
+  background: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.08em;
+}
+.auth-brand .brand-mark i {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 5px;
+  height: 5px;
+  background: var(--blue);
+}
+.auth-brand b { display: block; font-size: 13px; font-weight: 700; letter-spacing: -0.04em; }
+.auth-brand b span { color: var(--blue); }
+.auth-brand small { display: block; color: var(--muted); font: 600 8px ui-monospace, "SFMono-Regular", Consolas, monospace; letter-spacing: 0.1em; }
+.auth-heading h1 { margin: 6px 0; font-size: 32px; font-weight: 550; letter-spacing: -0.06em; line-height: 1.05; }
+.auth-heading p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.auth-google-btn {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--ink);
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 600;
+}
+.auth-google-btn:hover { background: #ebe9e1; }
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font: 600 8px ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+.auth-divider::before,
+.auth-divider::after { flex: 1; height: 1px; background: var(--line-soft); content: ""; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.auth-tabs button {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--paper);
+  font-size: 11px;
+  font-weight: 500;
+}
+.auth-tabs button.active { border-color: var(--ink); color: white; background: var(--ink); }
+.auth-form { display: grid; gap: 11px; }
+.auth-form label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.auth-form label > span { display: inline-flex; align-items: center; gap: 5px; }
+.auth-form input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 13px;
+}
+.auth-form input:focus { border-color: var(--blue); outline: 0; }
+.auth-error { margin: 0; padding: 8px 10px; border: 1px solid var(--orange); color: var(--orange); background: rgb(218 87 42 / 7%); font-size: 11px; }
+.auth-submit-btn { width: 100%; min-height: 44px; justify-content: center; gap: 8px; }
+.auth-guest-btn {
+  min-height: 38px;
+  padding: 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-guest-btn:hover { color: var(--ink); }
+
+.topbar-auth-btn {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 10px;
+  font-weight: 550;
+}
+.topbar-auth-btn:hover { border-color: var(--ink); color: var(--blue); }
+
+.firestore-sync-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  max-width: 980px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+}
+.firestore-sync-info { display: grid; gap: 6px; max-width: 640px; }
+.firestore-sync-info p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.firestore-sync-pill {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid currentColor;
+  font: 650 8px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.07em;
+}
+.firestore-sync-pill.ok { color: var(--green); }
+.firestore-sync-pill.warn { color: var(--orange); }
+.firestore-sync-pill.local { color: var(--muted); }
+.firestore-sync-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
 @keyframes reveal-stage { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (max-width: 1180px) {
@@ -3393,8 +3509,7 @@ a {
     min-height: 64px;
     padding: 12px 14px 12px 16px;
   }
-  .brand b { font-size: 13px; }
-  .brand small { font-size: 9px; }
+  .brand-wordmark { font-size: 21px; }
   .mobile-drawer-close {
     display: inline-grid;
     width: 44px;
@@ -3460,17 +3575,6 @@ a {
     border: 1px solid var(--ink);
     color: var(--ink);
     background: var(--surface);
-  }
-  .mobile-brand-badge {
-    display: inline-grid;
-    width: 26px;
-    height: 26px;
-    flex: 0 0 auto;
-    place-items: center;
-    color: white;
-    background: var(--ink);
-    font: 700 10px/1 "Lexend", Arial, sans-serif;
-    letter-spacing: -0.06em;
   }
   .breadcrumbs { gap: 8px; font-size: 11px; }
   .breadcrumbs > span:nth-of-type(2),
@@ -3878,6 +3982,21 @@ a {
     padding: 13px 15px;
     font-size: 13px;
   }
+
+  /* Mobile Auth & Firestore Sync */
+  .auth-card { padding: 18px 16px; }
+  .auth-form label { font-size: 12px; }
+  .auth-form input { min-height: 44px; font-size: 16px; }
+  .auth-tabs button,
+  .auth-google-btn,
+  .auth-submit-btn { min-height: 46px; font-size: 13px; }
+  .auth-guest-btn { min-height: 42px; font-size: 12px; }
+  .topbar-auth-btn { min-height: 44px; padding: 0 10px; font-size: 12px; }
+  .topbar-auth-btn span { display: none; }
+  .firestore-sync-bar { padding: 14px; }
+  .firestore-sync-info p { font-size: 12px; }
+  .firestore-sync-actions { width: 100%; }
+  .firestore-sync-actions .button { width: 100%; min-height: 44px; justify-content: center; font-size: 13px; }
 }
 
 @media (max-width: 520px) {

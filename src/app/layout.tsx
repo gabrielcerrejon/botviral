@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CONTENT MAXXER · Daily content system",
+  title: "botviral · Daily content system",
   description:
     "Sistema diario de ideas, captions y storyboards para contenido en español e inglés.",
 };

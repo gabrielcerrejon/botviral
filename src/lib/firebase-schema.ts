@@ -22,6 +22,8 @@ export type AnalyticsTimePoint = {
 };
 
 export type AnalyticsSnapshotDoc = {
+  id?: string;
+  userId?: string;
   date: string;
   platform: SocialPlatform;
   accountId: string;
@@ -33,14 +35,21 @@ export type AnalyticsSnapshotDoc = {
   shares: number | null;
   followers: number | null;
   source: "api" | "pending";
+  updatedAt?: string;
 };
 
+export const LOCAL_GUEST_UID = "local-guest";
+
+/** Canonical per-user Cloud Firestore paths scoped strictly under users/{uid}. */
 export const firestorePaths = {
   userDoc: (uid: string) => `users/${uid}`,
   socialAccounts: (uid: string) => `users/${uid}/socialAccounts`,
   socialAccountDoc: (uid: string, accountId: string) => `users/${uid}/socialAccounts/${accountId}`,
   flowAccounts: (uid: string) => `users/${uid}/flowAccounts`,
-  dailyOpportunities: (uid: string, dateKey: string) => `users/${uid}/dailyOpportunities/${dateKey}/items`,
+  flowAccountDoc: (uid: string, slotId: string) => `users/${uid}/flowAccounts/${slotId}`,
+  dailyOpportunities: (uid: string, dateKey: string) => `users/${uid}/dailyOpportunities/${dateKey}`,
+  opportunities: (uid: string) => `users/${uid}/opportunities`,
+  opportunityDoc: (uid: string, opportunityId: string) => `users/${uid}/opportunities/${opportunityId}`,
   analyticsSnapshots: (uid: string) => `users/${uid}/analyticsSnapshots`,
 };
 
@@ -64,14 +73,10 @@ export const defaultSocialAccounts: SocialAccountConfig[] = sections.flatMap((se
   })),
 );
 
-/** Normalizes a Firestore document id for the active creator profile. */
+/** Normalizes a user document ID (preserves exact Firebase Auth UID casing). */
 export function normalizeUserId(raw?: string): string {
-  const cleaned = (raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return cleaned || "owner-primary";
+  const trimmed = (raw ?? "").trim().replace(/[/?#[\]]+/g, "-");
+  return trimmed || LOCAL_GUEST_UID;
 }
 
 /** Merges saved social account records over the canonical 9-channel Firestore structure. */
@@ -106,21 +111,75 @@ export function normalizeSocialAccounts(input?: Partial<SocialAccountConfig>[]):
   return [...canonical, ...extra];
 }
 
-export const defaultUserSettings: UserSettings = {
-  userId: "owner-primary",
-  displayName: "Gabriel Cerrejón",
+/** Creates an isolated, per-user default profile seeded from Firebase Auth or demo fallback. */
+export function createInitialUserSettings(seed?: {
+  uid?: string;
+  displayName?: string | null;
+  email?: string | null;
+  workspaceName?: string | null;
+}): UserSettings {
+  const uid = normalizeUserId(seed?.uid);
+  const email = (seed?.email ?? "").trim().toLowerCase();
+  const fallbackName = email ? email.split("@")[0] : "Creador";
+  const displayName = (seed?.displayName ?? "").trim() || fallbackName;
+  const now = new Date().toISOString();
+
+  return {
+    userId: uid,
+    displayName,
+    workspaceName: (seed?.workspaceName ?? "").trim() || "BotViral Studio",
+    email,
+    flowAccounts: normalizeFlowAccounts(defaultFlowAccounts),
+    socialAccounts: normalizeSocialAccounts(defaultSocialAccounts),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export const defaultUserSettings: UserSettings = createInitialUserSettings({
+  uid: LOCAL_GUEST_UID,
+  displayName: "Modo Demo",
   workspaceName: "BotViral Studio",
-  email: "",
-  flowAccounts: defaultFlowAccounts,
-  socialAccounts: defaultSocialAccounts,
-  updatedAt: "",
-};
+});
 
 /** Formats user settings into exact Cloud Firestore collection documents ready for sync. */
 export function buildFirestoreAccountPayload(settings: UserSettings) {
   const uid = normalizeUserId(settings.userId);
   const flowAccounts = normalizeFlowAccounts(settings.flowAccounts);
   const socialAccounts = normalizeSocialAccounts(settings.socialAccounts);
+  const now = new Date().toISOString();
+  const createdAt = settings.createdAt || now;
+  const updatedAt = settings.updatedAt || now;
+
+  const userDocument = {
+    userId: uid,
+    displayName: settings.displayName.trim() || "Creador",
+    workspaceName: settings.workspaceName.trim() || "BotViral Studio",
+    email: settings.email.trim().toLowerCase(),
+    createdAt,
+    updatedAt,
+  };
+
+  const socialAccountDocuments = socialAccounts.map((account) => ({
+    id: account.id,
+    userId: uid,
+    section: account.section,
+    platform: account.platform,
+    label: account.label,
+    handle: account.handle,
+    channelId: account.channelId,
+    updatedAt,
+  }));
+
+  const flowAccountDocuments = flowAccounts.map((flow, index) => ({
+    id: flow.id ?? `flow-${index + 1}`,
+    userId: uid,
+    slot: flow.slot ?? index,
+    name: flow.name,
+    email: flow.email,
+    assignedSection: flow.assignedSection ?? ("Personal" as ContentCategory),
+    updatedAt,
+  }));
 
   return {
     paths: {
@@ -128,31 +187,16 @@ export function buildFirestoreAccountPayload(settings: UserSettings) {
       socialAccounts: firestorePaths.socialAccounts(uid),
       flowAccounts: firestorePaths.flowAccounts(uid),
       dailyOpportunities: firestorePaths.dailyOpportunities(uid, "YYYY-MM-DD"),
+      opportunities: firestorePaths.opportunities(uid),
       analyticsSnapshots: firestorePaths.analyticsSnapshots(uid),
     },
+    userDocument,
+    socialAccountDocuments,
+    flowAccountDocuments,
     documents: {
-      [firestorePaths.userDoc(uid)]: {
-        userId: uid,
-        displayName: settings.displayName.trim() || defaultUserSettings.displayName,
-        workspaceName: settings.workspaceName.trim() || defaultUserSettings.workspaceName,
-        email: settings.email.trim().toLowerCase(),
-        updatedAt: settings.updatedAt || new Date().toISOString(),
-      },
-      [firestorePaths.socialAccounts(uid)]: socialAccounts.map((account) => ({
-        id: account.id,
-        section: account.section,
-        platform: account.platform,
-        label: account.label,
-        handle: account.handle,
-        channelId: account.channelId,
-      })),
-      [firestorePaths.flowAccounts(uid)]: flowAccounts.map((flow, index) => ({
-        id: flow.id ?? `flow-${index + 1}`,
-        slot: flow.slot ?? index,
-        name: flow.name,
-        email: flow.email,
-        assignedSection: flow.assignedSection ?? "Personal",
-      })),
+      [firestorePaths.userDoc(uid)]: userDocument,
+      [firestorePaths.socialAccounts(uid)]: socialAccountDocuments,
+      [firestorePaths.flowAccounts(uid)]: flowAccountDocuments,
     },
   };
 }

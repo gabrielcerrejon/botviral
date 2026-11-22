@@ -1,0 +1,374 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Multi-user isolation model: every user tree is strictly isolated under
+    // users/{userId}, where userId MUST equal request.auth.uid. No public reads,
+    // no cross-user reads, and no collectionGroup access are permitted.
+    //
+    // Collection: users
+    // Document ID: {userId} (Firebase Auth UID)
+    // Fields:
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - displayName: string (required, 1..80 chars)
+    //   - workspaceName: string (required, 1..80 chars)
+    //   - email: string (required, 0..160 chars, empty or valid email; PII)
+    //   - createdAt: string (required, immutable, 1..40 chars)
+    //   - updatedAt: string (required, 1..40 chars)
+    //
+    // Subcollection: users/{userId}/socialAccounts
+    // Document ID: {accountId} (1..80 chars, e.g. personal-youtube)
+    // Fields:
+    //   - id: string (required, immutable, must equal accountId, 1..80 chars)
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - section: string (required, enum: Personal | Ciencia | Videojuegos)
+    //   - platform: string (required, enum: youtube | tiktok | instagram)
+    //   - label: string (required, 1..100 chars)
+    //   - handle: string (required, 0..100 chars)
+    //   - channelId: string (required, 0..120 chars)
+    //   - updatedAt: string (required, 1..40 chars)
+    //
+    // Subcollection: users/{userId}/flowAccounts
+    // Document ID: {slotId} (1..40 chars, e.g. flow-1..flow-3)
+    // Fields:
+    //   - id: string (required, immutable, must equal slotId, 1..40 chars)
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - slot: int (required, immutable, range: 0..2)
+    //   - name: string (required, 1..80 chars)
+    //   - email: string (required, 0..160 chars, empty or valid email; PII)
+    //   - assignedSection: string (required, enum: Personal | Ciencia | Videojuegos)
+    //   - updatedAt: string (required, 1..40 chars)
+    //
+    // Subcollection: users/{userId}/dailyOpportunities
+    // Document ID: {dateKey} (format: YYYY-MM-DD, matches ^\d{4}-\d{2}-\d{2}$)
+    // Fields:
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - dateKey: string (required, immutable, must equal dateKey, YYYY-MM-DD)
+    //   - items: list (required, 0..60 ContentOpportunity objects)
+    //   - updatedAt: string (required, 1..40 chars)
+    //
+    // Subcollection: users/{userId}/opportunities
+    // Document ID: {opportunityId} (1..120 chars)
+    // Fields:
+    //   - id: string (required, immutable, must equal opportunityId, 1..120 chars)
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - dateKey: string (required, 10..20 chars)
+    //   - category: string (required, enum: Personal | Ciencia | Videojuegos)
+    //   - language: string (required, enum: es | en)
+    //   - title: string (required, 1..200 chars)
+    //   - hook: string (required, 0..320 chars)
+    //   - caption: string (required, 0..2200 chars)
+    //   - durationSeconds: number (required, range: 15..600)
+    //   - promptStages: list (required, 1..40 items)
+    //   - viralityProbability: number (required, range: 0..100)
+    //   - status: string (required, enum: Nueva | En producción | Publicada)
+    //   - source: string (required, enum: demo | api)
+    //   - updatedAt: string (required, 1..40 chars)
+    //
+    // Subcollection: users/{userId}/analyticsSnapshots
+    // Document ID: {snapshotId} (1..120 chars)
+    // Fields:
+    //   - id: string (required, immutable, must equal snapshotId, 1..120 chars)
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - date: string (required, 10..20 chars)
+    //   - platform: string (required, enum: youtube | tiktok | instagram)
+    //   - accountId: string (required, 1..100 chars)
+    //   - accountLabel: string (required, 1..120 chars)
+    //   - section: string (required, enum: Personal | Ciencia | Videojuegos)
+    //   - views: number | null (required, null or >= 0)
+    //   - likes: number | null (required, null or >= 0)
+    //   - comments: number | null (required, null or >= 0)
+    //   - shares: number | null (required, null or >= 0)
+    //   - followers: number | null (required, null or >= 0)
+    //   - source: string (required, enum: api | pending)
+    //   - updatedAt: string (required, 1..40 chars)
+    //
+    // Note on subcollection creation: The client initializes dailyOpportunities
+    // concurrently with users/{userId} and creates socialAccounts/flowAccounts
+    // inside the same writeBatch as users/{userId}. Subcollections therefore
+    // authorize strictly via isOwner(userId) without gating on prior parent
+    // existence.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request has a verified Firebase Auth identity
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user strictly owns the target userId tree
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate a required string and its inclusive length bounds
+    function validString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Validate an optional string field when present on a map
+    function validOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || validString(data[field], minLen, maxLen);
+    }
+
+    // Validate standard email syntax
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate an empty string or a valid email within 160 characters
+    function isValidEmailOrEmpty(value) {
+      return value is string &&
+        value.size() <= 160 &&
+        (value == "" || isValidEmail(value));
+    }
+
+    // Validate that all required fields exist on the incoming document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the incoming document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return resource != null &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate YYYY-MM-DD dateKey format
+    function isValidDateKey(dateKey) {
+      return dateKey is string &&
+        dateKey.size() == 10 &&
+        dateKey.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // Validate editorial content section enum
+    function isValidSection(section) {
+      return section is string &&
+        section in ['Personal', 'Ciencia', 'Videojuegos'];
+    }
+
+    // Validate social platform enum
+    function isValidPlatform(platform) {
+      return platform is string &&
+        platform in ['youtube', 'tiktok', 'instagram'];
+    }
+
+    // Validate list type and inclusive size bounds
+    function isValidListBounds(listVal, minSize, maxSize) {
+      return listVal is list &&
+        listVal.size() >= minSize &&
+        listVal.size() <= maxSize;
+    }
+
+    // Validate nullable non-negative numeric analytics metric
+    function isNullableNonNegativeNumber(val) {
+      return val == null || (val is number && val >= 0);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called on BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data, userId) {
+      return hasRequiredFields(['userId', 'displayName', 'workspaceName', 'email', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['userId', 'displayName', 'workspaceName', 'email', 'createdAt', 'updatedAt']) &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        validString(data.displayName, 1, 80) &&
+        validString(data.workspaceName, 1, 80) &&
+        isValidEmailOrEmpty(data.email) &&
+        validString(data.createdAt, 1, 40) &&
+        validString(data.updatedAt, 1, 40);
+    }
+
+    function isValidSocialAccount(data, userId, accountId) {
+      return hasRequiredFields(['id', 'userId', 'section', 'platform', 'label', 'handle', 'channelId', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'userId', 'section', 'platform', 'label', 'handle', 'channelId', 'updatedAt']) &&
+        validString(data.id, 1, 80) &&
+        data.id == accountId &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        isValidSection(data.section) &&
+        isValidPlatform(data.platform) &&
+        validString(data.label, 1, 100) &&
+        validString(data.handle, 0, 100) &&
+        validString(data.channelId, 0, 120) &&
+        validString(data.updatedAt, 1, 40);
+    }
+
+    function isValidFlowAccount(data, userId, slotId) {
+      return hasRequiredFields(['id', 'userId', 'slot', 'name', 'email', 'assignedSection', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'userId', 'slot', 'name', 'email', 'assignedSection', 'updatedAt']) &&
+        validString(data.id, 1, 40) &&
+        data.id == slotId &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        data.slot is int &&
+        data.slot >= 0 &&
+        data.slot <= 2 &&
+        validString(data.name, 1, 80) &&
+        isValidEmailOrEmpty(data.email) &&
+        isValidSection(data.assignedSection) &&
+        validString(data.updatedAt, 1, 40);
+    }
+
+    function isValidDailyOpportunities(data, userId, dateKey) {
+      return isValidDateKey(dateKey) &&
+        hasRequiredFields(['userId', 'dateKey', 'items', 'updatedAt']) &&
+        hasOnlyAllowedFields(['userId', 'dateKey', 'items', 'updatedAt']) &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        isValidDateKey(data.dateKey) &&
+        data.dateKey == dateKey &&
+        isValidListBounds(data.items, 0, 60) &&
+        validString(data.updatedAt, 1, 40);
+    }
+
+    function isValidOpportunity(data, userId, opportunityId) {
+      return hasRequiredFields([
+          'id', 'userId', 'dateKey', 'category', 'language', 'title',
+          'hook', 'caption', 'durationSeconds', 'promptStages',
+          'viralityProbability', 'status', 'source', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'userId', 'dateKey', 'category', 'language', 'title',
+          'hook', 'caption', 'durationSeconds', 'promptStages',
+          'viralityProbability', 'status', 'source', 'updatedAt'
+        ]) &&
+        validString(data.id, 1, 120) &&
+        data.id == opportunityId &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        validString(data.dateKey, 10, 20) &&
+        isValidSection(data.category) &&
+        data.language is string &&
+        data.language in ['es', 'en'] &&
+        validString(data.title, 1, 200) &&
+        validString(data.hook, 0, 320) &&
+        validString(data.caption, 0, 2200) &&
+        data.durationSeconds is number &&
+        data.durationSeconds >= 15 &&
+        data.durationSeconds <= 600 &&
+        isValidListBounds(data.promptStages, 1, 40) &&
+        data.viralityProbability is number &&
+        data.viralityProbability >= 0 &&
+        data.viralityProbability <= 100 &&
+        data.status is string &&
+        data.status in ['Nueva', 'En producción', 'Publicada'] &&
+        data.source is string &&
+        data.source in ['demo', 'api'] &&
+        validString(data.updatedAt, 1, 40);
+    }
+
+    function isValidAnalyticsSnapshot(data, userId, snapshotId) {
+      return hasRequiredFields([
+          'id', 'userId', 'date', 'platform', 'accountId', 'accountLabel',
+          'section', 'views', 'likes', 'comments', 'shares', 'followers',
+          'source', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'userId', 'date', 'platform', 'accountId', 'accountLabel',
+          'section', 'views', 'likes', 'comments', 'shares', 'followers',
+          'source', 'updatedAt'
+        ]) &&
+        validString(data.id, 1, 120) &&
+        data.id == snapshotId &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        validString(data.date, 10, 20) &&
+        isValidPlatform(data.platform) &&
+        validString(data.accountId, 1, 100) &&
+        validString(data.accountLabel, 1, 120) &&
+        isValidSection(data.section) &&
+        isNullableNonNegativeNumber(data.views) &&
+        isNullableNonNegativeNumber(data.likes) &&
+        isNullableNonNegativeNumber(data.comments) &&
+        isNullableNonNegativeNumber(data.shares) &&
+        isNullableNonNegativeNumber(data.followers) &&
+        data.source is string &&
+        data.source in ['api', 'pending'] &&
+        validString(data.updatedAt, 1, 40);
+    }
+
+    // ===============================================================
+    // Default Deny Rule (Root)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // User-Scoped Collections (Strict Per-User Isolation)
+    // ===============================================================
+    match /users/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']);
+
+      match /socialAccounts/{accountId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidSocialAccount(request.resource.data, userId, accountId);
+        allow update: if isOwner(userId) &&
+          isValidSocialAccount(request.resource.data, userId, accountId) &&
+          areImmutableFieldsUnchanged(['id', 'userId']);
+      }
+
+      match /flowAccounts/{slotId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidFlowAccount(request.resource.data, userId, slotId);
+        allow update: if isOwner(userId) &&
+          isValidFlowAccount(request.resource.data, userId, slotId) &&
+          areImmutableFieldsUnchanged(['id', 'userId', 'slot']);
+      }
+
+      match /dailyOpportunities/{dateKey} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidDailyOpportunities(request.resource.data, userId, dateKey);
+        allow update: if isOwner(userId) &&
+          isValidDailyOpportunities(request.resource.data, userId, dateKey) &&
+          areImmutableFieldsUnchanged(['userId', 'dateKey']);
+      }
+
+      match /opportunities/{opportunityId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidOpportunity(request.resource.data, userId, opportunityId);
+        allow update: if isOwner(userId) &&
+          isValidOpportunity(request.resource.data, userId, opportunityId) &&
+          areImmutableFieldsUnchanged(['id', 'userId']);
+      }
+
+      match /analyticsSnapshots/{snapshotId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidAnalyticsSnapshot(request.resource.data, userId, snapshotId);
+        allow update: if isOwner(userId) &&
+          isValidAnalyticsSnapshot(request.resource.data, userId, snapshotId) &&
+          areImmutableFieldsUnchanged(['id', 'userId']);
+      }
+    }
+  }
+}

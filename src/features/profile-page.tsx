@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Database, ExternalLink, Save, UserRound } from "lucide-react";
+import { Check, Copy, Database, ExternalLink, LogIn, LogOut, RefreshCw, Save, ShieldCheck, UserRound } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logos";
 import type { UserSettings } from "@/lib/app-types";
 import { contentCategories, type ContentCategory } from "@/lib/content-opportunities";
@@ -15,10 +15,24 @@ import { findDuplicateFlowEmails, getFlowDashboardUrl, normalizeFlowAccounts } f
 
 export function ProfilePage({
   settings,
+  authUser,
+  isFirebaseConfigured,
+  firestoreSynced,
+  firestoreError,
+  onSyncFirestore,
+  onSignOut,
+  onOpenAuth,
   onSave,
   notify,
 }: {
   settings: UserSettings;
+  authUser: { uid: string; email: string | null } | null;
+  isFirebaseConfigured: boolean;
+  firestoreSynced: boolean;
+  firestoreError: string;
+  onSyncFirestore: () => void;
+  onSignOut: () => void;
+  onOpenAuth: () => void;
   onSave: (settings: UserSettings) => void;
   notify: (message: string) => void;
 }) {
@@ -38,7 +52,7 @@ export function ProfilePage({
     });
   }, [settings]);
 
-  const normalizedUid = normalizeUserId(draft.userId);
+  const normalizedUid = authUser ? authUser.uid : normalizeUserId(draft.userId);
   const sectionSocialAccounts = draft.socialAccounts.filter((item) => item.section === socialSection);
 
   function updateSocialAccount(id: string, patch: { handle?: string; channelId?: string }) {
@@ -67,22 +81,23 @@ export function ProfilePage({
     }
 
     const normalized: UserSettings = {
-      userId: normalizeUserId(draft.userId),
+      userId: normalizedUid,
       displayName: trimmedName,
       workspaceName: draft.workspaceName.trim() || "BotViral Studio",
       email: draft.email.trim().toLowerCase(),
       flowAccounts: normalizeFlowAccounts(draft.flowAccounts),
       socialAccounts: normalizeSocialAccounts(draft.socialAccounts),
+      createdAt: draft.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     setError("");
     setDraft(normalized);
     onSave(normalized);
-    notify("Cuenta y canales guardados (listos para Firestore).");
+    notify(authUser ? "Cuenta guardada y sincronizada por usuario." : "Cuenta guardada en este navegador.");
   }
 
   async function copyFirestoreSchema() {
-    const payload = buildFirestoreAccountPayload(draft);
+    const payload = buildFirestoreAccountPayload({ ...draft, userId: normalizedUid });
     try {
       await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
       notify("Esquema de colecciones Firestore copiado.");
@@ -94,21 +109,59 @@ export function ProfilePage({
   return <>
     <section className="page-title new-page-title">
       <div>
-        <span className="eyebrow">CUENTA REAL / FIRESTORE SCHEMA</span>
+        <span className="eyebrow">CUENTA MULTIUSUARIO / CLOUD FIRESTORE</span>
         <h1>Profile<span className="title-period">.</span></h1>
         <p className="subtitle">
-          Configura tu cuenta principal, tus canales de YouTube/TikTok/Instagram por sección y las tres cuentas de Google Flow.
+          Cada usuario autenticado (Google o correo) tiene su propio árbol aislado en <code>users/{normalizedUid}</code>.
         </p>
       </div>
-      <div className="date-stamp"><span>DOCUMENTO ID</span><b><UserRound size={18}/> <small>{normalizedUid}</small></b></div>
+      <div className="date-stamp"><span>UID USUARIO</span><b><UserRound size={18}/> <small>{normalizedUid}</small></b></div>
     </section>
+
+    <div className="firestore-sync-bar">
+      <div className="firestore-sync-info">
+        <span className={`firestore-sync-pill ${authUser ? (firestoreSynced ? "ok" : "warn") : "local"}`}>
+          <ShieldCheck size={13} />
+          {authUser
+            ? firestoreSynced
+              ? "FIRESTORE CONECTADO"
+              : "SESIÓN ACTIVA · FIRESTORE PENDIENTE"
+            : "MODO DEMO LOCAL"}
+        </span>
+        <p>
+          {authUser
+            ? firestoreSynced
+              ? `Sesión iniciada (${authUser.email || authUser.uid}). Tus datos se guardan exclusivamente bajo users/${authUser.uid}.`
+              : `Sesión iniciada (${authUser.email || authUser.uid}).${firestoreError ? ` Nota Firestore: ${firestoreError}.` : " Revisa que la base (default) y las rules estén activas."}`
+            : isFirebaseConfigured
+              ? "Estás en modo demo local. Inicia sesión con Google o correo para aislar y guardar tus colecciones en Firestore."
+              : "Añade tus credenciales de Firebase en .env.local para activar la sincronización multiusuario."}
+        </p>
+      </div>
+      <div className="firestore-sync-actions">
+        {authUser ? (
+          <>
+            <button type="button" className="button secondary compact" onClick={onSyncFirestore}>
+              <RefreshCw size={13} /> Sincronizar con Firestore
+            </button>
+            <button type="button" className="button secondary compact" onClick={onSignOut}>
+              <LogOut size={13} /> Cerrar sesión
+            </button>
+          </>
+        ) : isFirebaseConfigured ? (
+          <button type="button" className="button primary compact" onClick={onOpenAuth}>
+            <LogIn size={13} /> Iniciar sesión con Google / Correo
+          </button>
+        ) : null}
+      </div>
+    </div>
 
     <form className="profile-settings-form" onSubmit={handleSubmit}>
       <section className="profile-settings-block">
         <div className="profile-block-head">
           <span className="eyebrow">01 / CUENTA PRINCIPAL</span>
           <h2>Datos de tu cuenta</h2>
-          <p>Se mapeará al documento <code>{firestorePaths.userDoc(normalizedUid)}</code> en Cloud Firestore.</p>
+          <p>Documento raíz <code>{firestorePaths.userDoc(normalizedUid)}</code> aislado para este usuario.</p>
         </div>
         <div className="profile-fields-grid">
           <label>
@@ -116,7 +169,7 @@ export function ProfilePage({
             <input
               value={draft.displayName}
               required
-              placeholder="Gabriel Cerrejón"
+              placeholder="Tu nombre"
               onChange={(event) => {
                 setError("");
                 setDraft((current) => ({ ...current, displayName: event.target.value }));
@@ -148,11 +201,13 @@ export function ProfilePage({
             />
           </label>
           <label>
-            ID de usuario Firebase (UID / slug)
+            ID de usuario Firebase (UID)
             <input
-              value={draft.userId}
-              placeholder="gabriel-cerrejon"
+              value={normalizedUid}
+              readOnly={Boolean(authUser)}
+              title={authUser ? "El UID proviene de tu sesión en Firebase Auth" : "ID de sesión"}
               onChange={(event) => {
+                if (authUser) return;
                 setError("");
                 setDraft((current) => ({ ...current, userId: event.target.value }));
               }}
@@ -166,7 +221,7 @@ export function ProfilePage({
           <span className="eyebrow">02 / CANALES SOCIALES</span>
           <h2>Cuentas por sección</h2>
           <p>
-            Asocia tus cuentas de YouTube, TikTok e Instagram en cada línea editorial para cruzar estadísticas reales en <code>{firestorePaths.socialAccounts(normalizedUid)}</code>.
+            Subcolección <code>{firestorePaths.socialAccounts(normalizedUid)}</code> con tus perfiles de YouTube, TikTok e Instagram.
           </p>
         </div>
         <div className="social-accounts-editor">
@@ -223,7 +278,7 @@ export function ProfilePage({
         <div className="profile-block-head">
           <span className="eyebrow">03 / GOOGLE FLOW</span>
           <h2>Cuentas asociadas</h2>
-          <p>Cada acceso usa una cuenta Google distinta mediante AccountChooser / authuser y su sección asignada.</p>
+          <p>Subcolección <code>{firestorePaths.flowAccounts(normalizedUid)}</code>: cada acceso abre su propia sesión de Google Flow.</p>
         </div>
         <div className="flow-account-settings">
           {draft.flowAccounts.map((account, index) => {
@@ -294,9 +349,9 @@ export function ProfilePage({
 
       <section className="profile-settings-block">
         <div className="profile-block-head">
-          <span className="eyebrow">04 / COLECCIONES FIRESTORE</span>
-          <h2>Estructura preparada</h2>
-          <p>Colecciones listas para guardar tu perfil, canales, oportunidades del bot y snapshots diarios en Firebase.</p>
+          <span className="eyebrow">04 / COLECCIONES POR USUARIO</span>
+          <h2>Estructura en Firestore</h2>
+          <p>Solo el usuario propietario (<code>request.auth.uid == userId</code>) puede leer o escribir estas colecciones.</p>
         </div>
         <div className="firestore-paths-box">
           <ul>
@@ -304,6 +359,7 @@ export function ProfilePage({
             <li><Database size={13}/> <code>{firestorePaths.socialAccounts(normalizedUid)}</code></li>
             <li><Database size={13}/> <code>{firestorePaths.flowAccounts(normalizedUid)}</code></li>
             <li><Database size={13}/> <code>{firestorePaths.dailyOpportunities(normalizedUid, "YYYY-MM-DD")}</code></li>
+            <li><Database size={13}/> <code>{firestorePaths.opportunities(normalizedUid)}</code></li>
             <li><Database size={13}/> <code>{firestorePaths.analyticsSnapshots(normalizedUid)}</code></li>
           </ul>
           <button type="button" className="button secondary compact" onClick={copyFirestoreSchema}>
@@ -312,7 +368,7 @@ export function ProfilePage({
         </div>
       </section>
 
-      <div className="profile-save-row"><span><Check size={14}/> Se guarda en este navegador y coincide con el esquema Firestore</span><button className="button primary" type="submit"><Save size={14}/> Guardar perfil</button></div>
+      <div className="profile-save-row"><span><Check size={14}/> {authUser ? "Se guarda en Cloud Firestore para tu usuario" : "Se guarda en este navegador"}</span><button className="button primary" type="submit"><Save size={14}/> Guardar perfil</button></div>
     </form>
   </>;
 }

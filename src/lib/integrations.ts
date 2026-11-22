@@ -9,6 +9,7 @@ export type IntegrationKey =
   | "agentReach"
   | "gemini"
   | "aiBot"
+  | "firebaseAuth"
   | "firestore"
   | "flow";
 
@@ -95,12 +96,24 @@ export const providers = [
     note: "Server-side bot endpoint for opportunity synthesis, hooks, captions and storyboard prompts.",
   },
   {
+    key: "firebaseAuth",
+    name: "Firebase Auth (Google + Email)",
+    kind: "persistence",
+    env: [
+      "NEXT_PUBLIC_FIREBASE_API_KEY",
+      "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN",
+      "NEXT_PUBLIC_FIREBASE_PROJECT_ID",
+    ],
+    mode: "official-api",
+    note: "Multi-user authentication with Google Sign-In and Email/Password.",
+  },
+  {
     key: "firestore",
     name: "Cloud Firestore",
     kind: "persistence",
-    env: ["FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"],
+    env: ["NEXT_PUBLIC_FIREBASE_PROJECT_ID", "NEXT_PUBLIC_FIREBASE_API_KEY"],
     mode: "official-api",
-    note: "Server-side persistence for daily opportunities, snapshots, user settings and analytics.",
+    note: "Per-user Cloud Firestore collections (users/{uid}/...) for settings, opportunities and snapshots.",
   },
   {
     key: "flow",
