@@ -1,6 +1,13 @@
 import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from "firebase/firestore";
 import type { UserSettings } from "@/lib/app-types";
-import { createDailyOpportunities, opportunitiesStorageKey, type ContentOpportunity } from "@/lib/content-opportunities";
+import {
+  createDailyOpportunities,
+  MADRID_TIMEZONE,
+  madridDateKey,
+  opportunitiesStorageKey,
+  SCIENCE_SERIES_TITLE,
+  type ContentOpportunity,
+} from "@/lib/content-opportunities";
 import { firebaseAuth, firestoreDb } from "@/lib/firebase-client";
 import {
   buildFirestoreAccountPayload,
@@ -11,6 +18,13 @@ import {
   type SocialAccountConfig,
 } from "@/lib/firebase-schema";
 import { normalizeFlowAccounts } from "@/lib/flow-accounts";
+import type { SourceRecord } from "@/lib/provider-contracts";
+import {
+  buildResearchWindow,
+  SCIENCE_RADAR_GENERATOR_VERSION,
+  SCIENCE_RADAR_PROMPT_VERSION,
+  type DailyRadarDocument,
+} from "@/lib/science-radar";
 
 function settingsStorageKey(userId: string): string {
   return `content-maxxer:profile:${normalizeUserId(userId)}`;
@@ -18,6 +32,14 @@ function settingsStorageKey(userId: string): string {
 
 function userOpportunitiesStorageKey(userId: string, dateKey: string): string {
   return `${opportunitiesStorageKey(dateKey)}:${normalizeUserId(userId)}`;
+}
+
+function userDailyDocStorageKey(userId: string, dateKey: string): string {
+  return `content-maxxer:daily-doc:${dateKey}:${normalizeUserId(userId)}`;
+}
+
+function userDatesIndexStorageKey(userId: string): string {
+  return `content-maxxer:dates-index:${normalizeUserId(userId)}`;
 }
 
 function canUseFirestoreFor(userId: string): boolean {
@@ -37,6 +59,109 @@ function describeFirestoreError(error: unknown): string {
   return "firestore-unavailable";
 }
 
+export function createDefaultDailyRadarDocument(
+  dateKey: string,
+  userId = LOCAL_GUEST_UID,
+  existingItems?: ContentOpportunity[],
+): DailyRadarDocument {
+  const uid = normalizeUserId(userId);
+  const nowIso = new Date().toISOString();
+  const items = existingItems && existingItems.length > 0 ? existingItems : createDailyOpportunities(dateKey);
+  const scienceEs = items.filter((i) => i.category === "Ciencia" && i.language === "es");
+  const scienceEn = items.filter((i) => i.category === "Ciencia" && i.language === "en");
+  const isApi = [...scienceEs, ...scienceEn].some((i) => i.source === "api");
+  const firstStatus = [...scienceEs, ...scienceEn].find((i) => i.radarStatus)?.radarStatus ?? (isApi ? "parcial" : "demo");
+  const window = buildResearchWindow(dateKey, 14);
+
+  return {
+    userId: uid,
+    dateKey,
+    timezone: MADRID_TIMEZONE,
+    status: firstStatus,
+    languageStatus: {
+      es: scienceEs[0]?.radarStatus ?? (isApi ? "parcial" : "demo"),
+      en: scienceEn[0]?.radarStatus ?? (isApi ? "parcial" : "demo"),
+    },
+    startedAt: nowIso,
+    completedAt: isApi ? nowIso : null,
+    researchWindow: window,
+    promptVersion: SCIENCE_RADAR_PROMPT_VERSION,
+    generatorVersion: SCIENCE_RADAR_GENERATOR_VERSION,
+    coverageByPlatform: {
+      youtube: {
+        platform: "youtube",
+        configured: false,
+        usableCoverage: false,
+        status: "no_configurada",
+        recordsAnalyzed: 0,
+        signalsMatched: 0,
+        detail: "Ejecuta el radar científico para consultar la cobertura del día.",
+        observedAt: nowIso,
+      },
+      tiktok: {
+        platform: "tiktok",
+        configured: false,
+        usableCoverage: false,
+        status: "no_configurada",
+        recordsAnalyzed: 0,
+        signalsMatched: 0,
+        detail: "Conector TikTok pendiente de credenciales de servidor.",
+        observedAt: nowIso,
+      },
+      instagram: {
+        platform: "instagram",
+        configured: false,
+        usableCoverage: false,
+        status: "no_configurada",
+        recordsAnalyzed: 0,
+        signalsMatched: 0,
+        detail: "Conector Instagram Reels pendiente de credenciales de servidor.",
+        observedAt: nowIso,
+      },
+    },
+    expectedIdeasCount: {
+      es: 5,
+      en: 5,
+      total: 10,
+    },
+    savedIdeasCount: {
+      es: scienceEs.length,
+      en: scienceEn.length,
+      total: scienceEs.length + scienceEn.length,
+    },
+    errors: [],
+    limitations: isApi
+      ? []
+      : [
+          "Mostrando semillas locales de demostración. Pulsa «Ejecutar radar científico» para cargar el informe verificable del día.",
+        ],
+    trendObservationsSummary: {
+      windowDays: window.days,
+      startDate: window.startDate,
+      endDate: window.endDate,
+      hookFormats: [
+        "Desmentido de mito escolar en los primeros 3 segundos",
+        "Pregunta conversacional de primera cita con demostración física en mesa",
+      ],
+      durationPatterns: ["15 s (1 clip)", "30 s (2 clips)", "45 s (3 clips)"],
+      pacingNotes: ["Continuidad fotograma a fotograma entre clips de 15 s"],
+      visualResources: ["Macrofotografía sobre pizarra oscura sin texto generado en imagen"],
+      subtitleStyles: ["Bloques de 4–5 palabras en zona segura con [KEYWORD] resaltada"],
+      captionPatterns: [
+        `ES: "${SCIENCE_SERIES_TITLE.es}"`,
+        `EN: "${SCIENCE_SERIES_TITLE.en}"`,
+      ],
+      hashtags: {
+        es: ["#ciencia", "#curiosidades", "#primeracita"],
+        en: ["#science", "#smartthings", "#firstdate"],
+      },
+      saturatedTopics: ["Mitos sin evidencia primaria"],
+    },
+    items,
+    updatedAt: nowIso,
+  };
+}
+
 export type SettingsLoadResult = {
   settings: UserSettings;
   syncedWithFirestore: boolean;
@@ -51,10 +176,49 @@ export type SettingsSaveResult = {
 export interface ContentOpportunityRepository {
   loadDaily(dateKey: string, userId?: string): Promise<ContentOpportunity[] | null>;
   saveDaily(dateKey: string, items: ContentOpportunity[], userId?: string): Promise<void>;
+  loadDailyDocument(dateKey: string, userId?: string): Promise<DailyRadarDocument>;
+  saveDailyDocument(
+    document: DailyRadarDocument,
+    userId?: string,
+    observations?: SourceRecord[],
+  ): Promise<{ syncedWithFirestore: boolean; firestoreError?: string }>;
+  listAvailableDates(userId?: string): Promise<string[]>;
   saveOpportunityItem(userId: string, item: ContentOpportunity): Promise<void>;
 }
 
 export class HybridOpportunityRepository implements ContentOpportunityRepository {
+  private registerLocalDate(dateKey: string, userId: string): void {
+    if (typeof window === "undefined" || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+    try {
+      const key = userDatesIndexStorageKey(userId);
+      const raw = window.localStorage.getItem(key);
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      const set = new Set<string>(Array.isArray(parsed) ? parsed : []);
+      set.add(dateKey);
+      const sorted = Array.from(set)
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort((a, b) => b.localeCompare(a));
+      window.localStorage.setItem(key, JSON.stringify(sorted));
+    } catch {
+      /* Local index is optional. */
+    }
+  }
+
+  private getLocalDates(userId: string): string[] {
+    if (typeof window === "undefined") return [madridDateKey()];
+    try {
+      const raw = window.localStorage.getItem(userDatesIndexStorageKey(userId));
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      const today = madridDateKey();
+      const set = new Set<string>([today, ...(Array.isArray(parsed) ? parsed : [])]);
+      return Array.from(set)
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort((a, b) => b.localeCompare(a));
+    } catch {
+      return [madridDateKey()];
+    }
+  }
+
   private loadLocal(dateKey: string, userId: string): ContentOpportunity[] | null {
     if (typeof window === "undefined") return null;
     try {
@@ -75,52 +239,229 @@ export class HybridOpportunityRepository implements ContentOpportunityRepository
     if (typeof window === "undefined") return;
     try {
       window.localStorage.setItem(userOpportunitiesStorageKey(userId, dateKey), JSON.stringify(items));
+      this.registerLocalDate(dateKey, userId);
     } catch {
       /* Storage is optional. */
     }
   }
 
-  async loadDaily(dateKey: string, userId = LOCAL_GUEST_UID): Promise<ContentOpportunity[] | null> {
+  private loadLocalDoc(dateKey: string, userId: string): DailyRadarDocument | null {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(userDailyDocStorageKey(userId, dateKey));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as DailyRadarDocument;
+      if (parsed && parsed.dateKey === dateKey && Array.isArray(parsed.items)) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveLocalDoc(document: DailyRadarDocument, userId: string): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        userDailyDocStorageKey(userId, document.dateKey),
+        JSON.stringify(document),
+      );
+      this.saveLocal(document.dateKey, document.items, userId);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+
+  async loadDailyDocument(dateKey: string, userId = LOCAL_GUEST_UID): Promise<DailyRadarDocument> {
     const uid = normalizeUserId(userId);
+    const localDoc = this.loadLocalDoc(dateKey, uid);
+
     if (canUseFirestoreFor(uid) && firestoreDb) {
       try {
         const ref = doc(firestoreDb, "users", uid, "dailyOpportunities", dateKey);
-        const snap = await getDoc(ref);
+        const itemsColRef = collection(firestoreDb, "users", uid, "dailyOpportunities", dateKey, "items");
+        const [snap, itemsSnap] = await Promise.all([getDoc(ref), getDocs(itemsColRef)]);
+
         if (snap.exists()) {
-          const data = snap.data() as { items?: ContentOpportunity[] };
-          if (Array.isArray(data.items) && data.items.length > 0) {
-            this.saveLocal(dateKey, data.items, uid);
-            return data.items;
+          const data = snap.data() as Partial<DailyRadarDocument>;
+          const subItems = itemsSnap.docs.map((d) => d.data() as ContentOpportunity);
+          const baseItems = Array.isArray(data.items) && data.items.length > 0
+            ? data.items
+            : localDoc?.items ?? createDailyOpportunities(dateKey);
+
+          // Merge subcollection items (science-es-01..05, science-en-01..05) over baseItems idempotently
+          const subById = new Map(subItems.map((item) => [item.id, item]));
+          const mergedItems = baseItems.map((item) => subById.get(item.id) ?? item);
+          for (const subItem of subItems) {
+            if (!mergedItems.some((m) => m.id === subItem.id)) {
+              mergedItems.push(subItem);
+            }
           }
+
+          const fullDoc: DailyRadarDocument = {
+            ...createDefaultDailyRadarDocument(dateKey, uid, mergedItems),
+            ...data,
+            userId: uid,
+            dateKey,
+            timezone: data.timezone || MADRID_TIMEZONE,
+            items: mergedItems,
+          };
+
+          this.saveLocalDoc(fullDoc, uid);
+          return fullDoc;
         }
-        const initial = this.loadLocal(dateKey, uid) ?? createDailyOpportunities(dateKey);
-        await setDoc(ref, {
-          userId: uid,
-          dateKey,
-          items: initial,
-          updatedAt: new Date().toISOString(),
-        });
-        this.saveLocal(dateKey, initial, uid);
-        return initial;
       } catch {
-        /* Fallback to UID-scoped local cache if Firestore DB/rules are not ready yet. */
+        /* Fallback to local cache when Firestore is not provisioned yet. */
       }
     }
-    return this.loadLocal(dateKey, uid);
+
+    if (localDoc) {
+      return localDoc;
+    }
+
+    const localItems = this.loadLocal(dateKey, uid);
+    const fallbackDoc = createDefaultDailyRadarDocument(
+      dateKey,
+      uid,
+      localItems ?? createDailyOpportunities(dateKey),
+    );
+    this.saveLocalDoc(fallbackDoc, uid);
+    return fallbackDoc;
+  }
+
+  async saveDailyDocument(
+    document: DailyRadarDocument,
+    userId = LOCAL_GUEST_UID,
+    observations: SourceRecord[] = [],
+  ): Promise<{ syncedWithFirestore: boolean; firestoreError?: string }> {
+    const uid = normalizeUserId(userId);
+    const normalizedDoc: DailyRadarDocument = {
+      ...document,
+      userId: uid,
+      timezone: MADRID_TIMEZONE,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.saveLocalDoc(normalizedDoc, uid);
+
+    if (!canUseFirestoreFor(uid) || !firestoreDb) {
+      return {
+        syncedWithFirestore: false,
+        firestoreError:
+          uid === LOCAL_GUEST_UID
+            ? "Modo demo local activo: inicia sesión con Firebase Auth para guardar en Firestore."
+            : "Sesión de Firebase Auth no disponible.",
+      };
+    }
+
+    try {
+      const db = firestoreDb;
+      const batch = writeBatch(db);
+      const dailyRef = doc(db, "users", uid, "dailyOpportunities", normalizedDoc.dateKey);
+      batch.set(dailyRef, normalizedDoc);
+
+      const scienceItems = normalizedDoc.items.filter((item) => item.category === "Ciencia");
+      for (const item of scienceItems) {
+        const itemRef = doc(
+          db,
+          "users",
+          uid,
+          "dailyOpportunities",
+          normalizedDoc.dateKey,
+          "items",
+          item.id,
+        );
+        batch.set(itemRef, {
+          ...item,
+          userId: uid,
+          dateKey: normalizedDoc.dateKey,
+          updatedAt: normalizedDoc.updatedAt,
+        });
+      }
+
+      observations.forEach((obs, idx) => {
+        const obsId = `obs-${obs.platform}-${String(idx + 1).padStart(2, "0")}`;
+        const obsRef = doc(
+          db,
+          "users",
+          uid,
+          "dailyOpportunities",
+          normalizedDoc.dateKey,
+          "observations",
+          obsId,
+        );
+        batch.set(obsRef, {
+          id: obsId,
+          userId: uid,
+          dateKey: normalizedDoc.dateKey,
+          ...obs,
+        });
+      });
+
+      await batch.commit();
+      return { syncedWithFirestore: true };
+    } catch (error) {
+      return {
+        syncedWithFirestore: false,
+        firestoreError: describeFirestoreError(error),
+      };
+    }
+  }
+
+  async listAvailableDates(userId = LOCAL_GUEST_UID): Promise<string[]> {
+    const uid = normalizeUserId(userId);
+    const localDates = this.getLocalDates(uid);
+    const set = new Set<string>(localDates);
+
+    if (canUseFirestoreFor(uid) && firestoreDb) {
+      try {
+        const colRef = collection(firestoreDb, "users", uid, "dailyOpportunities");
+        const snap = await getDocs(colRef);
+        for (const docSnap of snap.docs) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(docSnap.id)) {
+            set.add(docSnap.id);
+            this.registerLocalDate(docSnap.id, uid);
+          }
+        }
+      } catch {
+        /* Use local dates index if Firestore query fails. */
+      }
+    }
+
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }
+
+  async loadDaily(dateKey: string, userId = LOCAL_GUEST_UID): Promise<ContentOpportunity[] | null> {
+    const docData = await this.loadDailyDocument(dateKey, userId);
+    return docData.items;
   }
 
   async saveDaily(dateKey: string, items: ContentOpportunity[], userId = LOCAL_GUEST_UID): Promise<void> {
     const uid = normalizeUserId(userId);
     this.saveLocal(dateKey, items, uid);
+    const existingDoc = this.loadLocalDoc(dateKey, uid);
+    const scienceEs = items.filter((i) => i.category === "Ciencia" && i.language === "es");
+    const scienceEn = items.filter((i) => i.category === "Ciencia" && i.language === "en");
+
+    const updatedDoc: DailyRadarDocument = {
+      ...(existingDoc ?? createDefaultDailyRadarDocument(dateKey, uid, items)),
+      userId: uid,
+      dateKey,
+      savedIdeasCount: {
+        es: scienceEs.length,
+        en: scienceEn.length,
+        total: scienceEs.length + scienceEn.length,
+      },
+      items,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.saveLocalDoc(updatedDoc, uid);
+
     if (canUseFirestoreFor(uid) && firestoreDb) {
       try {
-        const ref = doc(firestoreDb, "users", uid, "dailyOpportunities", dateKey);
-        await setDoc(ref, {
-          userId: uid,
-          dateKey,
-          items,
-          updatedAt: new Date().toISOString(),
-        });
+        await this.saveDailyDocument(updatedDoc, uid);
       } catch {
         /* Local cache remains intact. */
       }
@@ -129,14 +470,38 @@ export class HybridOpportunityRepository implements ContentOpportunityRepository
 
   async saveOpportunityItem(userId: string, item: ContentOpportunity): Promise<void> {
     const uid = normalizeUserId(userId);
+    const existingDoc = this.loadLocalDoc(item.dateKey, uid);
+    if (existingDoc) {
+      const updatedItems = existingDoc.items.map((curr) => (curr.id === item.id ? item : curr));
+      this.saveLocalDoc({ ...existingDoc, items: updatedItems, updatedAt: new Date().toISOString() }, uid);
+    }
+
     if (!canUseFirestoreFor(uid) || !firestoreDb) return;
     try {
+      const nowIso = new Date().toISOString();
       const ref = doc(firestoreDb, "users", uid, "opportunities", item.id);
       await setDoc(ref, {
         ...item,
         userId: uid,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       });
+
+      if (item.category === "Ciencia" && /^\d{4}-\d{2}-\d{2}$/.test(item.dateKey)) {
+        const subRef = doc(
+          firestoreDb,
+          "users",
+          uid,
+          "dailyOpportunities",
+          item.dateKey,
+          "items",
+          item.id,
+        );
+        await setDoc(subRef, {
+          ...item,
+          userId: uid,
+          updatedAt: nowIso,
+        });
+      }
     } catch {
       /* Parent dailyOpportunities write still preserves state locally. */
     }
@@ -325,6 +690,7 @@ export async function syncUserWorkspaceToFirestore(
   settings: UserSettings,
   dateKey: string,
   opportunities: ContentOpportunity[],
+  dailyDoc?: DailyRadarDocument,
 ): Promise<{ ok: boolean; error?: string }> {
   const uid = normalizeUserId(userId);
   if (!canUseFirestoreFor(uid) || !firestoreDb) {
@@ -335,7 +701,17 @@ export async function syncUserWorkspaceToFirestore(
     if (!settingsRes.syncedWithFirestore) {
       return { ok: false, error: settingsRes.firestoreError ?? "No se pudo guardar el perfil en Firestore." };
     }
-    await opportunityRepository.saveDaily(dateKey, opportunities, uid);
+    if (dailyDoc) {
+      const docRes = await opportunityRepository.saveDailyDocument(
+        { ...dailyDoc, items: opportunities },
+        uid,
+      );
+      if (!docRes.syncedWithFirestore) {
+        return { ok: false, error: docRes.firestoreError ?? "No se pudo guardar el documento diario en Firestore." };
+      }
+    } else {
+      await opportunityRepository.saveDaily(dateKey, opportunities, uid);
+    }
     return { ok: true };
   } catch (error) {
     return { ok: false, error: describeFirestoreError(error) };

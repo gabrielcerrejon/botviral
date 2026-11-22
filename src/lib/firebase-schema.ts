@@ -47,7 +47,16 @@ export const firestorePaths = {
   socialAccountDoc: (uid: string, accountId: string) => `users/${uid}/socialAccounts/${accountId}`,
   flowAccounts: (uid: string) => `users/${uid}/flowAccounts`,
   flowAccountDoc: (uid: string, slotId: string) => `users/${uid}/flowAccounts/${slotId}`,
+  dailyOpportunitiesCollection: (uid: string) => `users/${uid}/dailyOpportunities`,
   dailyOpportunities: (uid: string, dateKey: string) => `users/${uid}/dailyOpportunities/${dateKey}`,
+  dailyOpportunityItems: (uid: string, dateKey: string) =>
+    `users/${uid}/dailyOpportunities/${dateKey}/items`,
+  dailyOpportunityItemDoc: (uid: string, dateKey: string, itemId: string) =>
+    `users/${uid}/dailyOpportunities/${dateKey}/items/${itemId}`,
+  dailyOpportunityObservations: (uid: string, dateKey: string) =>
+    `users/${uid}/dailyOpportunities/${dateKey}/observations`,
+  dailyOpportunityObservationDoc: (uid: string, dateKey: string, observationId: string) =>
+    `users/${uid}/dailyOpportunities/${dateKey}/observations/${observationId}`,
   opportunities: (uid: string) => `users/${uid}/opportunities`,
   opportunityDoc: (uid: string, opportunityId: string) => `users/${uid}/opportunities/${opportunityId}`,
   analyticsSnapshots: (uid: string) => `users/${uid}/analyticsSnapshots`,
@@ -187,6 +196,8 @@ export function buildFirestoreAccountPayload(settings: UserSettings) {
       socialAccounts: firestorePaths.socialAccounts(uid),
       flowAccounts: firestorePaths.flowAccounts(uid),
       dailyOpportunities: firestorePaths.dailyOpportunities(uid, "YYYY-MM-DD"),
+      dailyOpportunityItems: firestorePaths.dailyOpportunityItems(uid, "YYYY-MM-DD"),
+      dailyOpportunityObservations: firestorePaths.dailyOpportunityObservations(uid, "YYYY-MM-DD"),
       opportunities: firestorePaths.opportunities(uid),
       analyticsSnapshots: firestorePaths.analyticsSnapshots(uid),
     },

@@ -51,6 +51,41 @@ service cloud.firestore {
     //   - dateKey: string (required, immutable, must equal dateKey, YYYY-MM-DD)
     //   - items: list (required, 0..60 ContentOpportunity objects)
     //   - updatedAt: string (required, 1..40 chars)
+    //   - timezone: string (optional, must equal 'Europe/Madrid')
+    //   - status: string (optional, enum: demo | real | parcial | en_ejecucion | fallida | evidencia_insuficiente)
+    //   - languageStatus: map (optional, <= 10 keys)
+    //   - startedAt: string (optional, 1..40 chars)
+    //   - completedAt: string | null (optional, null or 1..40 chars)
+    //   - researchWindow: map (optional, <= 10 keys)
+    //   - promptVersion: string (optional, 1..80 chars)
+    //   - generatorVersion: string (optional, 1..80 chars)
+    //   - coverageByPlatform: map (optional, <= 10 keys)
+    //   - expectedIdeasCount: map (optional, <= 10 keys)
+    //   - savedIdeasCount: map (optional, <= 10 keys)
+    //   - errors: list (optional, 0..50 items)
+    //   - limitations: list (optional, 0..50 items)
+    //   - trendObservationsSummary: map (optional, <= 30 keys)
+    //
+    // Subcollection: users/{userId}/dailyOpportunities/{dateKey}/items
+    // Document ID: {itemId} (1..120 chars, e.g. science-es-01..05, science-en-01..05)
+    // Fields: Same schema as opportunities/{opportunityId}, with immutable dateKey == parent dateKey.
+    //
+    // Subcollection: users/{userId}/dailyOpportunities/{dateKey}/observations
+    // Document ID: {observationId} (1..120 chars, e.g. obs-youtube-01)
+    // Fields:
+    //   - id: string (required, immutable, must equal observationId, 1..120 chars)
+    //   - userId: string (required, immutable, must equal userId, 1..128 chars)
+    //   - dateKey: string (required, immutable, must equal dateKey, YYYY-MM-DD)
+    //   - provider: string (required, 1..60 chars)
+    //   - platform: string (required, 1..60 chars)
+    //   - sourceUrl: string (required, 8..500 chars)
+    //   - capturedAt: string (required, 1..40 chars)
+    //   - metrics: map (required, <= 20 keys)
+    //   - metricAvailability: map (required, <= 20 keys)
+    //   - rights: string (required, enum: reference-only | authorized | unknown)
+    //   - authorHandle: string | null (optional, null or 0..160 chars)
+    //   - publishedAt: string | null (optional, null or 0..40 chars)
+    //   - text: string | null (optional, null or 0..2000 chars)
     //
     // Subcollection: users/{userId}/opportunities
     // Document ID: {opportunityId} (1..120 chars)
@@ -69,6 +104,18 @@ service cloud.firestore {
     //   - status: string (required, enum: Nueva | En producción | Publicada)
     //   - source: string (required, enum: demo | api)
     //   - updatedAt: string (required, 1..40 chars)
+    //   - viralityScore: number | null (optional, null or range 0..1)
+    //   - viralityCalibrated: bool (optional)
+    //   - viralityFactors: map (optional, <= 10 keys)
+    //   - scienceBranch: string (optional, enum: Física | Matemáticas | Química | Biología)
+    //   - seriesTitle: string (optional, 1..120 chars)
+    //   - radarStatus: string (optional, enum: demo | real | parcial | en_ejecucion | fallida | evidencia_insuficiente)
+    //   - evidenceStatus: string (optional, enum: verificada | parcial | evidencia_insuficiente | demo)
+    //   - confidenceLabel: string (optional, 0..240 chars)
+    //   - coverageSummary: string (optional, 0..240 chars)
+    //   - scientificEvidence: map (optional, <= 10 keys)
+    //   - sources: list (optional, 0..20 items)
+    //   - capturedAt: string (optional, 1..40 chars)
     //
     // Subcollection: users/{userId}/analyticsSnapshots
     // Document ID: {snapshotId} (1..120 chars)
@@ -90,9 +137,9 @@ service cloud.firestore {
     //
     // Note on subcollection creation: The client initializes dailyOpportunities
     // concurrently with users/{userId} and creates socialAccounts/flowAccounts
-    // inside the same writeBatch as users/{userId}. Subcollections therefore
-    // authorize strictly via isOwner(userId) without gating on prior parent
-    // existence.
+    // (or dailyOpportunities items/observations) inside the same writeBatch.
+    // Subcollections therefore authorize strictly via isOwner(userId) without
+    // gating on prior parent existence.
     //
     // ===============================================================
 
@@ -120,6 +167,13 @@ service cloud.firestore {
     // Validate an optional string field when present on a map
     function validOptionalString(data, field, minLen, maxLen) {
       return !(field in data) || validString(data[field], minLen, maxLen);
+    }
+
+    // Validate an optional nullable string field when present on a map
+    function validNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        validString(data[field], minLen, maxLen);
     }
 
     // Validate standard email syntax
@@ -170,11 +224,35 @@ service cloud.firestore {
         platform in ['youtube', 'tiktok', 'instagram'];
     }
 
+    // Validate Science Radar run status enum
+    function isValidRadarStatus(status) {
+      return status is string &&
+        status in ['demo', 'real', 'parcial', 'en_ejecucion', 'fallida', 'evidencia_insuficiente'];
+    }
+
+    // Validate Science Radar evidence status enum
+    function isValidEvidenceStatus(status) {
+      return status is string &&
+        status in ['verificada', 'parcial', 'evidencia_insuficiente', 'demo'];
+    }
+
+    // Validate Science Divulgation branch enum
+    function isValidScienceBranch(branch) {
+      return branch is string &&
+        branch in ['Física', 'Matemáticas', 'Química', 'Biología'];
+    }
+
     // Validate list type and inclusive size bounds
     function isValidListBounds(listVal, minSize, maxSize) {
       return listVal is list &&
         listVal.size() >= minSize &&
         listVal.size() <= maxSize;
+    }
+
+    // Validate map type and maximum top-level key count
+    function isValidMapBounds(mapVal, maxKeys) {
+      return mapVal is map &&
+        mapVal.size() <= maxKeys;
     }
 
     // Validate nullable non-negative numeric analytics metric
@@ -232,13 +310,33 @@ service cloud.firestore {
     function isValidDailyOpportunities(data, userId, dateKey) {
       return isValidDateKey(dateKey) &&
         hasRequiredFields(['userId', 'dateKey', 'items', 'updatedAt']) &&
-        hasOnlyAllowedFields(['userId', 'dateKey', 'items', 'updatedAt']) &&
+        hasOnlyAllowedFields([
+          'userId', 'dateKey', 'items', 'updatedAt',
+          'timezone', 'status', 'languageStatus', 'startedAt', 'completedAt',
+          'researchWindow', 'promptVersion', 'generatorVersion',
+          'coverageByPlatform', 'expectedIdeasCount', 'savedIdeasCount',
+          'errors', 'limitations', 'trendObservationsSummary'
+        ]) &&
         validString(data.userId, 1, 128) &&
         data.userId == userId &&
         isValidDateKey(data.dateKey) &&
         data.dateKey == dateKey &&
         isValidListBounds(data.items, 0, 60) &&
-        validString(data.updatedAt, 1, 40);
+        validString(data.updatedAt, 1, 40) &&
+        (!('timezone' in data) || (data.timezone is string && data.timezone == 'Europe/Madrid')) &&
+        (!('status' in data) || isValidRadarStatus(data.status)) &&
+        (!('languageStatus' in data) || isValidMapBounds(data.languageStatus, 10)) &&
+        validOptionalString(data, 'startedAt', 1, 40) &&
+        validNullableString(data, 'completedAt', 1, 40) &&
+        (!('researchWindow' in data) || isValidMapBounds(data.researchWindow, 10)) &&
+        validOptionalString(data, 'promptVersion', 1, 80) &&
+        validOptionalString(data, 'generatorVersion', 1, 80) &&
+        (!('coverageByPlatform' in data) || isValidMapBounds(data.coverageByPlatform, 10)) &&
+        (!('expectedIdeasCount' in data) || isValidMapBounds(data.expectedIdeasCount, 10)) &&
+        (!('savedIdeasCount' in data) || isValidMapBounds(data.savedIdeasCount, 10)) &&
+        (!('errors' in data) || isValidListBounds(data.errors, 0, 50)) &&
+        (!('limitations' in data) || isValidListBounds(data.limitations, 0, 50)) &&
+        (!('trendObservationsSummary' in data) || isValidMapBounds(data.trendObservationsSummary, 30));
     }
 
     function isValidOpportunity(data, userId, opportunityId) {
@@ -250,7 +348,11 @@ service cloud.firestore {
         hasOnlyAllowedFields([
           'id', 'userId', 'dateKey', 'category', 'language', 'title',
           'hook', 'caption', 'durationSeconds', 'promptStages',
-          'viralityProbability', 'status', 'source', 'updatedAt'
+          'viralityProbability', 'status', 'source', 'updatedAt',
+          'viralityScore', 'viralityCalibrated', 'viralityFactors',
+          'scienceBranch', 'seriesTitle', 'radarStatus', 'evidenceStatus',
+          'confidenceLabel', 'coverageSummary', 'scientificEvidence',
+          'sources', 'capturedAt'
         ]) &&
         validString(data.id, 1, 120) &&
         data.id == opportunityId &&
@@ -274,7 +376,49 @@ service cloud.firestore {
         data.status in ['Nueva', 'En producción', 'Publicada'] &&
         data.source is string &&
         data.source in ['demo', 'api'] &&
-        validString(data.updatedAt, 1, 40);
+        validString(data.updatedAt, 1, 40) &&
+        (!('viralityScore' in data) || data.viralityScore == null || (data.viralityScore is number && data.viralityScore >= 0 && data.viralityScore <= 1)) &&
+        (!('viralityCalibrated' in data) || data.viralityCalibrated is bool) &&
+        (!('viralityFactors' in data) || isValidMapBounds(data.viralityFactors, 10)) &&
+        (!('scienceBranch' in data) || isValidScienceBranch(data.scienceBranch)) &&
+        validOptionalString(data, 'seriesTitle', 1, 120) &&
+        (!('radarStatus' in data) || isValidRadarStatus(data.radarStatus)) &&
+        (!('evidenceStatus' in data) || isValidEvidenceStatus(data.evidenceStatus)) &&
+        validOptionalString(data, 'confidenceLabel', 0, 240) &&
+        validOptionalString(data, 'coverageSummary', 0, 240) &&
+        (!('scientificEvidence' in data) || isValidMapBounds(data.scientificEvidence, 10)) &&
+        (!('sources' in data) || isValidListBounds(data.sources, 0, 20)) &&
+        validOptionalString(data, 'capturedAt', 1, 40);
+    }
+
+    function isValidTrendObservation(data, userId, dateKey, observationId) {
+      return isValidDateKey(dateKey) &&
+        hasRequiredFields([
+          'id', 'userId', 'dateKey', 'provider', 'platform',
+          'sourceUrl', 'capturedAt', 'metrics', 'metricAvailability', 'rights'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'userId', 'dateKey', 'provider', 'platform',
+          'sourceUrl', 'capturedAt', 'metrics', 'metricAvailability', 'rights',
+          'authorHandle', 'publishedAt', 'text'
+        ]) &&
+        validString(data.id, 1, 120) &&
+        data.id == observationId &&
+        validString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        isValidDateKey(data.dateKey) &&
+        data.dateKey == dateKey &&
+        validString(data.provider, 1, 60) &&
+        validString(data.platform, 1, 60) &&
+        validString(data.sourceUrl, 8, 500) &&
+        validString(data.capturedAt, 1, 40) &&
+        isValidMapBounds(data.metrics, 20) &&
+        isValidMapBounds(data.metricAvailability, 20) &&
+        data.rights is string &&
+        data.rights in ['reference-only', 'authorized', 'unknown'] &&
+        validNullableString(data, 'authorHandle', 0, 160) &&
+        validNullableString(data, 'publishedAt', 0, 40) &&
+        validNullableString(data, 'text', 0, 2000);
     }
 
     function isValidAnalyticsSnapshot(data, userId, snapshotId) {
@@ -350,6 +494,28 @@ service cloud.firestore {
         allow update: if isOwner(userId) &&
           isValidDailyOpportunities(request.resource.data, userId, dateKey) &&
           areImmutableFieldsUnchanged(['userId', 'dateKey']);
+
+        match /items/{itemId} {
+          allow read, delete: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+            isValidDateKey(dateKey) &&
+            isValidOpportunity(request.resource.data, userId, itemId) &&
+            request.resource.data.dateKey == dateKey;
+          allow update: if isOwner(userId) &&
+            isValidDateKey(dateKey) &&
+            isValidOpportunity(request.resource.data, userId, itemId) &&
+            request.resource.data.dateKey == dateKey &&
+            areImmutableFieldsUnchanged(['id', 'userId', 'dateKey']);
+        }
+
+        match /observations/{observationId} {
+          allow read, delete: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+            isValidTrendObservation(request.resource.data, userId, dateKey, observationId);
+          allow update: if isOwner(userId) &&
+            isValidTrendObservation(request.resource.data, userId, dateKey, observationId) &&
+            areImmutableFieldsUnchanged(['id', 'userId', 'dateKey']);
+        }
       }
 
       match /opportunities/{opportunityId} {
