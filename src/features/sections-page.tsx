@@ -1,844 +1,408 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
-  ArrowDownToLine,
-  Atom,
-  BookOpenCheck,
-  Calendar,
-  ChevronDown,
-  Clock,
+  ArrowUpRight,
+  Check,
   Copy,
-  ExternalLink,
-  FlaskConical,
-  Languages,
+  Globe,
+  ImagePlus,
+  Link2,
   Pencil,
-  RefreshCw,
+  Plus,
   Save,
-  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Type,
+  Upload,
   X,
 } from "lucide-react";
 import {
-  contentCategories,
-  countWords,
-  createPromptStages,
-  MADRID_TIMEZONE,
-  SCIENCE_SERIES_TITLE,
-  type ContentCategory,
-  type ContentLanguage,
-  type ContentOpportunity,
-  type EvidenceStatus,
-  type RadarRunStatus,
-} from "@/lib/content-opportunities";
-import type { DailyRadarDocument } from "@/lib/science-radar";
+  BrandLogo,
+  CustomPromptLogo,
+  extractDomainFromUrl,
+  PRESET_BRAND_OPTIONS,
+  type BrandKind,
+} from "@/components/ui/brand-logos";
+import { contentCategories, type ContentCategory } from "@/lib/content-opportunities";
+import {
+  normalizePromptLinkItem,
+  normalizePromptLinkUrl,
+  resizeImageFileToDataUrl,
+  type PromptLinkCategory,
+  type PromptLinkItem,
+  type PromptLogoMode,
+} from "@/lib/prompt-links";
 
-const languageName: Record<ContentLanguage, string> = {
-  es: "Español",
-  en: "English (US)",
-};
+const FILTER_TABS: { key: PromptLinkCategory; label: string; code: string }[] = [
+  { key: "Todas", label: "Todas", code: "00" },
+  ...contentCategories.map((cat, index) => ({
+    key: cat as PromptLinkCategory,
+    label: cat,
+    code: `0${index + 1}`,
+  })),
+];
 
-const radarStatusLabel: Record<RadarRunStatus, string> = {
-  demo: "DEMO",
-  real: "REAL",
-  parcial: "PARCIAL",
-  en_ejecucion: "EN EJECUCIÓN",
-  fallida: "FALLIDA",
-  evidencia_insuficiente: "EVIDENCIA INSUFICIENTE",
-};
-
-const evidenceStatusLabel: Record<EvidenceStatus, string> = {
-  verificada: "EVIDENCIA VERIFICADA",
-  parcial: "EVIDENCIA PARCIAL",
-  evidencia_insuficiente: "EVIDENCIA INSUFICIENTE",
-  demo: "DEMO",
-};
-
-function clampDuration(value: string | number, category: ContentCategory): number {
-  const parsed = typeof value === "number" ? value : Number(value);
-  if (category === "Ciencia") {
-    if (parsed <= 15) return 15;
-    if (parsed <= 30) return 30;
-    return 45;
-  }
-  if (!Number.isFinite(parsed)) return 15;
-  return Math.min(600, Math.max(15, Math.round(parsed)));
-}
-
-function formatMetricOrNull(val: number | null | undefined): string {
-  if (val === null || val === undefined) return "null (no verificado)";
-  return val.toLocaleString("es-ES");
-}
+const COLOR_SWATCHES = [
+  { label: "Por defecto", value: "" },
+  { label: "Negro Ink", value: "#11110f" },
+  { label: "Azul BotViral", value: "#2147ff" },
+  { label: "Verde ChatGPT", value: "#10a37f" },
+  { label: "Violeta IA", value: "#7c3aed" },
+  { label: "Naranja Editorial", value: "#da572a" },
+  { label: "Rojo Coral", value: "#e11d48" },
+  { label: "Cian", value: "#0284c7" },
+  { label: "Blanco", value: "#ffffff" },
+];
 
 export function SectionsPage({
-  opportunities,
+  promptLinks,
   initialCategory,
-  selectedDateKey,
-  availableDates,
-  dailyRadarDoc,
-  radarRunning,
-  onSelectDate,
-  onRunScienceRadar,
-  onSave,
+  onSaveLinks,
   notify,
 }: {
-  opportunities: ContentOpportunity[];
-  initialCategory: ContentCategory;
-  selectedDateKey: string;
-  availableDates: string[];
-  dailyRadarDoc: DailyRadarDocument | null;
-  radarRunning: boolean;
-  onSelectDate: (dateKey: string) => void;
-  onRunScienceRadar: (dateKey: string) => Promise<void> | void;
-  onSave: (item: ContentOpportunity) => void;
+  promptLinks: PromptLinkItem[];
+  initialCategory?: PromptLinkCategory;
+  onSaveLinks: (nextLinks: PromptLinkItem[]) => void;
   notify: (message: string) => void;
 }) {
-  const [category, setCategory] = useState<ContentCategory>(initialCategory);
-  const [language, setLanguage] = useState<ContentLanguage>("es");
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [expandedEvidence, setExpandedEvidence] = useState<string | null>(null);
-  const [showTrendInsights, setShowTrendInsights] = useState(false);
-  const [editing, setEditing] = useState<ContentOpportunity | null>(null);
+  const [selectedFilter, setSelectedFilter] = useState<PromptLinkCategory>(
+    initialCategory ?? "Todas",
+  );
+  const [editingItem, setEditingItem] = useState<PromptLinkItem | null>(null);
+  const [creatingNew, setCreatingNew] = useState(false);
 
   useEffect(() => {
-    setCategory(initialCategory);
-    setExpanded(null);
-    setExpandedEvidence(null);
+    if (initialCategory) {
+      setSelectedFilter(initialCategory);
+    }
   }, [initialCategory]);
 
-  const filtered = useMemo(
-    () =>
-      opportunities.filter(
-        (item) => item.category === category && item.language === language,
-      ),
-    [opportunities, category, language],
-  );
+  const filteredLinks = useMemo(() => {
+    if (selectedFilter === "Todas") return promptLinks;
+    return promptLinks.filter(
+      (item) => item.category === selectedFilter || item.category === "Todas",
+    );
+  }, [promptLinks, selectedFilter]);
 
-  async function copy(text: string, label: string) {
+  async function handleCopyUrl(url: string, title: string) {
     try {
-      await navigator.clipboard.writeText(text);
-      notify(`${label} copiado.`);
+      await navigator.clipboard.writeText(url);
+      notify(`Enlace de «${title}» copiado.`);
     } catch {
-      notify("El navegador no permitió copiar. Selecciona el texto manualmente.");
+      notify("No se pudo copiar automáticamente.");
     }
   }
 
-  const currentRadarStatus: RadarRunStatus = radarRunning
-    ? "en_ejecucion"
-    : dailyRadarDoc?.status ?? (filtered.some((i) => i.source === "api") ? "parcial" : "demo");
+  function handleDelete(item: PromptLinkItem) {
+    const next = promptLinks.filter((current) => current.id !== item.id);
+    onSaveLinks(next);
+    notify(`Botón «${item.title}» eliminado.`);
+  }
 
-  const currentLangStatus: RadarRunStatus = radarRunning
-    ? "en_ejecucion"
-    : dailyRadarDoc?.languageStatus?.[language] ?? currentRadarStatus;
+  function handleSaveItem(saved: PromptLinkItem) {
+    const exists = promptLinks.some((item) => item.id === saved.id);
+    const next = exists
+      ? promptLinks.map((item) => (item.id === saved.id ? saved : item))
+      : [...promptLinks, saved];
+    onSaveLinks(next);
+    setEditingItem(null);
+    setCreatingNew(false);
+    notify(exists ? `Botón «${saved.title}» actualizado.` : `Botón «${saved.title}» añadido.`);
+  }
+
+  function openCreateModal() {
+    setEditingItem(null);
+    setCreatingNew(true);
+  }
 
   return (
     <>
       <section className="page-title new-page-title">
         <div>
-          <span className="eyebrow">
-            {category === "Ciencia"
-              ? `RADAR CIENTÍFICO DIARIO · ${SCIENCE_SERIES_TITLE[language].toUpperCase()}`
-              : "IDEA QUE SE CONVIERTE EN GUION"}
-          </span>
+          <span className="eyebrow">HUB DE SISTEMAS DE PROMPTS / ACCESOS DIRECTOS</span>
           <h1>
             Secciones<span className="title-period">.</span>
           </h1>
           <p className="subtitle">
-            {category === "Ciencia"
-              ? language === "es"
-                ? "Serie «Cosas de listos para tu primera cita»: hasta 5 hallazgos científicos diarios verificables (Física, Matemáticas, Química y Biología) con prompts 9:16 de 15s para Google Flow."
-                : "Series “Smart Things to Say on a First Date”: up to 5 daily verifiable science facts for US audiences with 15s 9:16 Google Flow prompts."
-              : "Cinco oportunidades diarias en cada idioma para cada línea editorial."}
+            Añade botones con enlaces directos a tus sistemas de prompts (ChatGPT, GPTs personalizados, Google Flow o cualquier web) y personalízalos con el logo que quieras.
           </p>
         </div>
-        <div className="date-stamp">
-          <span>{selectedDateKey} · {MADRID_TIMEZONE.toUpperCase()}</span>
-          <b>
-            {String(filtered.length).padStart(2, "0")} <small>IDEAS</small>
-          </b>
+        <div className="page-title-right-actions">
+          <div className="date-stamp">
+            <span>BOTONES ACTIVOS</span>
+            <b>
+              {String(filteredLinks.length).padStart(2, "0")}{" "}
+              <small>/ {String(promptLinks.length).padStart(2, "0")} TOTAL</small>
+            </b>
+          </div>
+          <button type="button" className="button primary" onClick={openCreateModal}>
+            <Plus size={15} /> Añadir botón con enlace
+          </button>
         </div>
       </section>
 
       <div className="section-filter-bar">
-        <div className="category-tabs" role="tablist" aria-label="Sección de contenido">
-          {contentCategories.map((item, i) => (
+        <div className="category-tabs" role="tablist" aria-label="Filtrar botones por sección">
+          {FILTER_TABS.map((tab) => (
             <button
               type="button"
-              key={item}
+              key={tab.key}
               role="tab"
-              aria-selected={category === item}
-              className={category === item ? "active" : ""}
-              onClick={() => {
-                setCategory(item);
-                setExpanded(null);
-                setExpandedEvidence(null);
-              }}
+              aria-selected={selectedFilter === tab.key}
+              className={selectedFilter === tab.key ? "active" : ""}
+              onClick={() => setSelectedFilter(tab.key)}
             >
-              <span>0{i + 1}</span>
-              {item}
+              <span>{tab.code}</span>
+              {tab.label}
             </button>
           ))}
         </div>
 
         <div className="section-date-controls">
-          <label className="radar-date-picker" aria-label="Fecha en Europe/Madrid">
-            <Calendar size={14} />
-            <input
-              type="date"
-              value={selectedDateKey}
-              onChange={(event) => {
-                if (event.target.value) onSelectDate(event.target.value);
-              }}
-            />
-          </label>
-          {availableDates.length > 1 && (
-            <select
-              className="radar-history-select"
-              aria-label="Días anteriores guardados"
-              value={selectedDateKey}
-              onChange={(event) => onSelectDate(event.target.value)}
-            >
-              {availableDates.map((d) => (
-                <option key={d} value={d}>
-                  Histórico · {d}
-                </option>
-              ))}
-            </select>
-          )}
-          <div className="language-tabs" role="tablist" aria-label="Idioma">
-            {(["es", "en"] as const).map((item) => (
-              <button
-                type="button"
-                key={item}
-                role="tab"
-                aria-selected={language === item}
-                className={language === item ? "active" : ""}
-                onClick={() => {
-                  setLanguage(item);
-                  setExpanded(null);
-                  setExpandedEvidence(null);
-                }}
-              >
-                <Languages size={14} />
-                {languageName[item]}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className="button secondary compact"
+            onClick={openCreateModal}
+          >
+            <Plus size={14} /> Nuevo botón en{" "}
+            {selectedFilter === "Todas" ? "Secciones" : selectedFilter}
+          </button>
         </div>
       </div>
 
-      {category === "Ciencia" && (
-        <section className="science-radar-banner" aria-label="Estado del radar científico">
-          <div className="science-radar-banner-top">
-            <div className="science-radar-identity">
-              <div className="science-radar-badges">
-                <span className={`radar-status-pill radar-status-${currentRadarStatus}`}>
-                  <Atom size={13} /> ESTADO GLOBAL: {radarStatusLabel[currentRadarStatus]}
-                </span>
-                <span className={`radar-status-pill radar-status-${currentLangStatus}`}>
-                  {language.toUpperCase()}: {radarStatusLabel[currentLangStatus]}
-                </span>
-                <span className="radar-meta-pill">
-                  <Clock size={12} /> 09:00 {MADRID_TIMEZONE}
-                </span>
-                <span className="radar-meta-pill">
-                  VENTANA: {dailyRadarDoc?.researchWindow.days ?? 14}D (
-                  {dailyRadarDoc?.researchWindow.startDate ?? "—"} →{" "}
-                  {dailyRadarDoc?.researchWindow.endDate ?? selectedDateKey})
-                </span>
-              </div>
-              <h2>
-                {language === "es"
-                  ? `Serie ES: «${SCIENCE_SERIES_TITLE.es}»`
-                  : `US Series EN: “${SCIENCE_SERIES_TITLE.en}”`}
-              </h2>
-              <p>
-                {currentRadarStatus === "demo"
-                  ? "Mostrando semillas locales de demostración (sus puntuaciones no son observaciones reales). Ejecuta el radar para generar las 5 oportunidades verificadas en español y 5 en inglés con fuentes científicas primarias y desglose A×B×C×D."
-                  : `Ejecución ${selectedDateKey} (${MADRID_TIMEZONE}) · Guardadas: ES ${dailyRadarDoc?.savedIdeasCount.es ?? filtered.length}/${dailyRadarDoc?.expectedIdeasCount.es ?? 5} · EN ${dailyRadarDoc?.savedIdeasCount.en ?? 5}/${dailyRadarDoc?.expectedIdeasCount.en ?? 5} · Generador: ${dailyRadarDoc?.generatorVersion ?? "v2.1"}`}
-              </p>
-            </div>
-
-            <div className="science-radar-actions">
-              <button
-                type="button"
-                className="button primary"
-                disabled={radarRunning}
-                onClick={() => void onRunScienceRadar(selectedDateKey)}
-              >
-                <RefreshCw size={14} className={radarRunning ? "spin-icon" : ""} />
-                {radarRunning ? "Ejecutando radar (ES + EN)…" : "Ejecutar radar científico"}
-              </button>
-              <button
-                type="button"
-                className="button secondary compact"
-                onClick={() => setShowTrendInsights((prev) => !prev)}
-              >
-                <FlaskConical size={13} />
-                {showTrendInsights ? "Ocultar cobertura y reglas" : "Ver cobertura y reglas"}
-              </button>
-            </div>
-          </div>
-
-          <div className="science-platform-coverage-grid">
-            {(["youtube", "tiktok", "instagram"] as const).map((platKey) => {
-              const cov = dailyRadarDoc?.coverageByPlatform?.[platKey];
-              const label =
-                platKey === "youtube"
-                  ? "YouTube Shorts"
-                  : platKey === "tiktok"
-                    ? "TikTok"
-                    : "Instagram Reels";
-              return (
-                <div className="science-coverage-card" key={platKey}>
-                  <div className="science-coverage-head">
-                    <b>{label}</b>
-                    <span
-                      className={`coverage-badge ${cov?.usableCoverage ? "is-active" : "is-pending"}`}
-                    >
-                      {cov?.usableCoverage
-                        ? `ACTIVA (${cov.recordsAnalyzed} vídeos)`
-                        : cov?.configured
-                          ? "SIN COBERTURA GLOBAL"
-                          : "NO CONFIGURADA"}
-                    </span>
-                  </div>
-                  <small>{cov?.detail ?? "Sin datos observados en esta fecha; métricas guardadas como null."}</small>
-                </div>
-              );
-            })}
-          </div>
-
-          {dailyRadarDoc && (dailyRadarDoc.limitations.length > 0 || dailyRadarDoc.errors.length > 0) && (
-            <div className="science-radar-notices">
-              {dailyRadarDoc.errors.map((err, i) => (
-                <div className="radar-notice is-error" key={`err-${i}`}>
-                  <AlertCircle size={14} />
-                  <span>{err}</span>
-                </div>
-              ))}
-              {dailyRadarDoc.limitations.map((lim, i) => (
-                <div className="radar-notice is-limitation" key={`lim-${i}`}>
-                  <AlertCircle size={14} />
-                  <span>{lim}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {showTrendInsights && (
-            <div className="science-trend-drawer">
-              <div className="science-trend-col">
-                <span className="eyebrow">VENTANA ANALIZADA (7–14 DÍAS)</span>
-                <h4>Patrones de formato y saturación</h4>
-                <ul>
-                  {(dailyRadarDoc?.trendObservationsSummary?.hookFormats ?? []).map((h, i) => (
-                    <li key={`hk-${i}`}>
-                      <b>Gancho:</b> {h}
-                    </li>
-                  ))}
-                  {(dailyRadarDoc?.trendObservationsSummary?.durationPatterns ?? []).map((d, i) => (
-                    <li key={`dur-${i}`}>
-                      <b>Duración:</b> {d}
-                    </li>
-                  ))}
-                  {(dailyRadarDoc?.trendObservationsSummary?.saturatedTopics ?? []).map((s, i) => (
-                    <li key={`sat-${i}`}>
-                      <b>Evitar (saturado/mito):</b> {s}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="science-trend-col">
-                <span className="eyebrow">PROGRAMACIÓN AUTOMÁTICA · 09:00 EUROPE/MADRID</span>
-                <h4>Endpoint de servidor y requisitos</h4>
-                <p>
-                  Ruta implementada: <code>GET/POST /api/cron/science-radar</code> (con guardia DST CET/CEST para las{" "}
-                  <b>09:00 Europe/Madrid</b> e idempotencia por fecha <code>users/&#123;uid&#125;/dailyOpportunities/&#123;YYYY-MM-DD&#125;/items/&#123;science-es-01..05&#125;</code>).
-                </p>
-                <p>
-                  Para activar la ejecución desatendida en la nube sin navegador abierto:
-                  configura <code>CRON_SECRET</code>, <code>RADAR_TARGET_UIDS</code> y las credenciales{" "}
-                  <code>FIREBASE_PROJECT_ID</code> / <code>FIREBASE_CLIENT_EMAIL</code> / <code>FIREBASE_PRIVATE_KEY</code> en Vercel, además de crear la base de datos Firestore <code>(default)</code> en Firebase Console.
-                </p>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       <div className="opportunities-list-head">
         <span>
-          OPORTUNIDADES / {category.toUpperCase()} / {language.toUpperCase()} / {selectedDateKey}
+          ENLACES DIRECTOS A SISTEMAS DE PROMPTS /{" "}
+          {selectedFilter === "Todas" ? "TODAS LAS SECCIONES" : selectedFilter.toUpperCase()}
         </span>
         <span>
-          01—{String(filtered.length).padStart(2, "0")} ·{" "}
-          {category === "Ciencia" ? "15 / 30 / 45 SEC · FLOW 9:16" : "60 SEC"} · {filtered.length} RESULTADOS
+          {filteredLinks.length} {filteredLinks.length === 1 ? "BOTÓN CONFIGURADO" : "BOTONES CONFIGURADOS"} · LOGO PERSONALIZABLE
         </span>
       </div>
 
-      <div className="new-opportunity-list">
-        {filtered.map((item, index) => {
-          const isScience = item.category === "Ciencia";
-          const hasValidScore =
-            typeof item.viralityScore === "number" && Number.isFinite(item.viralityScore);
-          const displayPercentage = hasValidScore
-            ? (item.viralityScore! * 100).toFixed(1)
-            : null;
-          const itemRadarState: RadarRunStatus =
-            item.radarStatus ?? (item.source === "api" ? "parcial" : "demo");
-          const itemEvState: EvidenceStatus =
-            item.evidenceStatus ?? (item.source === "api" ? "verificada" : "demo");
-
+      <div className="prompt-links-grid">
+        {filteredLinks.map((item) => {
+          const href = normalizePromptLinkUrl(item.url);
+          const domain = extractDomainFromUrl(href) || href;
           return (
-            <article
-              className={`new-opportunity ${expanded === item.id ? "is-expanded" : ""}`}
-              key={item.id}
-            >
-              <div className="new-opportunity-top">
-                <div className="new-opportunity-number">{String(index + 1).padStart(2, "0")}</div>
-                <div className="new-opportunity-title">
-                  <div className="opportunity-meta">
-                    <span>{category.toUpperCase()}</span>
-                    {item.scienceBranch && (
-                      <>
-                        <i /> <span className="branch-tag">{item.scienceBranch.toUpperCase()}</span>
-                      </>
-                    )}
-                    <i /> <span>{language === "es" ? "ESPAÑOL" : "ENGLISH (US)"}</span>
-                    <i /> <span>{item.durationSeconds} SEC ({item.promptStages.length} CLIPS)</span>
-                    {isScience && (
-                      <>
-                        <i />
-                        <span className={`radar-inline-tag state-${itemRadarState}`}>
-                          {radarStatusLabel[itemRadarState]}
-                        </span>
-                        <span className={`evidence-inline-tag ev-${itemEvState}`}>
-                          {evidenceStatusLabel[itemEvState]}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  {item.seriesTitle && (
-                    <div className="opportunity-series-kicker">{item.seriesTitle}</div>
-                  )}
-                  <h2>{item.title}</h2>
-                  <p className="opportunity-hook">{item.hook}</p>
-                </div>
+            <article className="prompt-link-card" key={item.id}>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="prompt-link-launch"
+                title={`Abrir ${item.title} (${href})`}
+              >
+                <CustomPromptLogo
+                  logoMode={item.logoMode}
+                  presetBrand={item.presetBrand}
+                  customLogoUrl={item.customLogoUrl}
+                  badgeText={item.badgeText}
+                  bgColor={item.bgColor}
+                  siteUrl={href}
+                  title={item.title}
+                  size="lg"
+                />
 
-                <div
-                  className={`virality-meter ${
-                    isScience
-                      ? hasValidScore
-                        ? item.viralityCalibrated
-                          ? "is-calibrated"
-                          : "is-experimental"
-                        : "is-uncalibrated-null"
-                      : ""
-                  }`}
-                >
-                  {isScience ? (
-                    <>
-                      <span>
-                        P(T) A×B×C×D{" "}
-                        <sup>
-                          {hasValidScore
-                            ? item.viralityCalibrated
-                              ? "CALIBRADO"
-                              : "EXP"
-                            : "NULL"}
-                        </sup>
-                      </span>
-                      <b>
-                        {displayPercentage !== null ? (
-                          <>
-                            {displayPercentage}
-                            <small>%</small>
-                          </>
-                        ) : (
-                          <>
-                            —<small> sin score</small>
-                          </>
-                        )}
-                      </b>
-                      <div>
-                        <i
-                          style={{
-                            width:
-                              displayPercentage !== null
-                                ? `${Math.min(100, Number(displayPercentage))}%`
-                                : "0%",
-                          }}
-                        />
-                      </div>
-                      <small className="virality-micro-reason">
-                        {hasValidScore
-                          ? `Score 0–1: ${item.viralityScore!.toFixed(4)} (${item.viralityCalibrated ? "calibrado" : "sin calibración histórica"})`
-                          : "Factores sociales = null (nunca 0 · gris ≠ bajo potencial)"}
-                      </small>
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        VIRALIDAD <sup>DEMO</sup>
-                      </span>
-                      <b>
-                        {item.viralityProbability || "—"}
-                        <small>{item.viralityProbability ? "%" : ""}</small>
-                      </b>
-                      <div>
-                        <i style={{ width: `${item.viralityProbability || 0}%` }} />
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="new-opportunity-caption">
-                <span>CAPTION ({language === "es" ? "ESPAÑOL" : "US ENGLISH"})</span>
-                <p>{item.caption}</p>
-              </div>
-
-              {isScience && (item.confidenceLabel || item.coverageSummary) && (
-                <div className="science-quick-summary">
-                  <span>
-                    <ShieldCheck size={13} /> <b>Confianza:</b>{" "}
-                    {item.confidenceLabel ?? "Pendiente"}
-                  </span>
-                  <span>
-                    <b>Cobertura:</b> {item.coverageSummary ?? "Sin datos"}
-                  </span>
-                  {item.capturedAt && (
-                    <span>
-                      <b>Capturado (UTC):</b> {item.capturedAt.slice(0, 19).replace("T", " ")}Z
+                <div className="prompt-link-body">
+                  <div className="prompt-link-meta">
+                    <span className="prompt-link-section-pill">
+                      {item.category === "Todas" ? "GLOBAL · TODAS" : item.category.toUpperCase()}
                     </span>
+                    <span className="prompt-link-domain">
+                      <Globe size={11} /> {domain}
+                    </span>
+                  </div>
+                  <h2>{item.title}</h2>
+                  {item.description ? (
+                    <p>{item.description}</p>
+                  ) : (
+                    <p className="prompt-link-url-fallback">{href}</p>
                   )}
                 </div>
-              )}
 
-              <div className="new-opportunity-actions">
-                <button type="button" onClick={() => copy(item.caption, "Caption")}>
-                  <Copy size={13} /> Copiar caption
+                <span className="prompt-link-open-badge">
+                  <span>Abrir</span>
+                  <ArrowUpRight size={16} />
+                </span>
+              </a>
+
+              <div className="prompt-link-actions">
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="prompt-link-action-primary"
+                >
+                  <ArrowUpRight size={13} /> Ir al sistema
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyUrl(href, item.title)}
+                  title="Copiar URL"
+                >
+                  <Copy size={13} /> Copiar enlace
                 </button>
                 <button
                   type="button"
-                  onClick={() => setExpanded(expanded === item.id ? null : item.id)}
+                  onClick={() => {
+                    setCreatingNew(false);
+                    setEditingItem(item);
+                  }}
+                  title="Editar botón y logo"
                 >
-                  <span className="stage-action-count">{item.promptStages.length} CLIPS · 15S</span>
-                  {expanded === item.id ? "Ocultar prompts Flow" : "Ver prompts Flow"}
-                  <ChevronDown size={14} />
+                  <Pencil size={13} /> Editar / Logo
                 </button>
-                {isScience && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedEvidence(expandedEvidence === item.id ? null : item.id)
-                    }
-                  >
-                    <BookOpenCheck size={13} />
-                    <span>{item.sources?.length ?? 0} FUENTES</span>
-                    {expandedEvidence === item.id
-                      ? "Ocultar evidencia y A×B×C×D"
-                      : "Evidencia, fuentes y A×B×C×D"}
-                    <ChevronDown size={14} />
-                  </button>
-                )}
-                <button type="button" onClick={() => setEditing(item)}>
-                  <Pencil size={13} /> Editar
-                </button>
-                <span
-                  className={`status-tag status-${item.status
-                    .toLowerCase()
-                    .replaceAll(" ", "-")}`}
+                <button
+                  type="button"
+                  className="prompt-link-delete-btn"
+                  onClick={() => handleDelete(item)}
+                  title="Eliminar botón"
+                  aria-label={`Eliminar ${item.title}`}
                 >
-                  {item.status}
-                </span>
+                  <Trash2 size={13} /> Eliminar
+                </button>
               </div>
-
-              {isScience && expandedEvidence === item.id && (
-                <div className="science-evidence-panel">
-                  {item.scientificEvidence ? (
-                    <div className="science-veracity-grid">
-                      <div className="veracity-card is-fact">
-                        <span className="eyebrow">01 · DATO COMPROBADO (EVIDENCIA PRIMARIA)</span>
-                        <p>{item.scientificEvidence.verifiedFact}</p>
-                      </div>
-                      <div className="veracity-card is-editorial">
-                        <span className="eyebrow">02 · INTERPRETACIÓN EDITORIAL ({item.seriesTitle})</span>
-                        <p>{item.scientificEvidence.editorialInterpretation}</p>
-                      </div>
-                      <div className="veracity-card is-hypothesis">
-                        <span className="eyebrow">03 · HIPÓTESIS Y LÍMITE EXPERIMENTAL</span>
-                        <p>{item.scientificEvidence.hypothesis}</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="micro-note">
-                      Esta tarjeta es una semilla de demostración local. Pulsa «Ejecutar radar científico» arriba para cargar el desglose de dato comprobado, interpretación editorial, hipótesis y fuentes verificadas.
-                    </p>
-                  )}
-
-                  <div className="science-sources-block">
-                    <div className="prompt-stage-heading">
-                      <div>
-                        <span className="eyebrow">FUENTES VERIFICABLES Y MÉTRICAS OBSERVADAS</span>
-                        <h3>Fuentes científicas, institucionales y señales ({item.sources?.length ?? 0})</h3>
-                      </div>
-                    </div>
-                    {item.sources && item.sources.length > 0 ? (
-                      <div className="science-sources-list">
-                        {item.sources.map((src) => (
-                          <div className="science-source-item" key={src.id}>
-                            <div className="science-source-main">
-                              <div className="science-source-badges">
-                                <span className={`source-kind-pill kind-${src.kind}`}>
-                                  {src.kind === "scientific"
-                                    ? "PUBLICACIÓN CIENTÍFICA"
-                                    : src.kind === "institutional"
-                                      ? "ORGANISMO / UNIVERSIDAD"
-                                      : "SEÑAL SOCIAL"}
-                                </span>
-                                <span>{src.publisher}</span>
-                                <span>· {src.platform}</span>
-                                {src.publishedAt && <span>· Publicado: {src.publishedAt}</span>}
-                                <span>· Consultado: {src.observedAt.slice(0, 10)}</span>
-                              </div>
-                              <a
-                                href={src.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="science-source-link"
-                              >
-                                {src.title} <ExternalLink size={12} />
-                              </a>
-                            </div>
-                            <div className="science-source-metrics">
-                              <span>
-                                <b>Views:</b> {formatMetricOrNull(src.metrics.views)}
-                              </span>
-                              <span>
-                                <b>Comments:</b> {formatMetricOrNull(src.metrics.comments)}
-                              </span>
-                              <span>
-                                <b>Likes:</b> {formatMetricOrNull(src.metrics.likes)}
-                              </span>
-                              <span>
-                                <b>Shares:</b> {formatMetricOrNull(src.metrics.shares)}
-                              </span>
-                              <span>
-                                <b>Followers:</b> {formatMetricOrNull(src.metrics.followers)}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="micro-note">
-                        Sin fuentes cargadas en modo semilla demo. Ejecuta el radar científico para poblar las citas primarias verificadas.
-                      </p>
-                    )}
-                  </div>
-
-                  {item.viralityFactors && (
-                    <div className="science-factors-block">
-                      <div className="prompt-stage-heading">
-                        <div>
-                          <span className="eyebrow">DESGLOSE DE VIRALIDAD · P(T) = A × B × C × D</span>
-                          <h3>Factores observados, numeradores, denominadores y motivos de null</h3>
-                        </div>
-                      </div>
-                      <div className="science-factors-grid">
-                        {(["a", "b", "c", "d"] as const).map((fKey) => {
-                          const f = item.viralityFactors![fKey];
-                          return (
-                            <div
-                              className={`science-factor-card ${f.value === null ? "is-null" : "is-valid"}`}
-                              key={f.factor}
-                            >
-                              <div className="science-factor-top">
-                                <b>FACTOR {f.factor}</b>
-                                <span>
-                                  {f.value !== null ? f.value.toFixed(4) : "null"}
-                                </span>
-                              </div>
-                              <p className="factor-label">{f.label}</p>
-                              <div className="factor-meta-list">
-                                <span>
-                                  <b>Num / Den:</b>{" "}
-                                  {f.numerator !== null ? f.numerator : "null"} /{" "}
-                                  {f.denominator !== null ? f.denominator : "null"}
-                                </span>
-                                <span>
-                                  <b>Ventana / Muestra:</b> {f.windowDays}d · n={f.sampleSize}
-                                </span>
-                                <span>
-                                  <b>Fuente:</b> {f.source}
-                                </span>
-                                <span>
-                                  <b>Regla:</b> {f.thresholdRule}
-                                </span>
-                              </div>
-                              {f.nullReason && (
-                                <div className="factor-null-reason">
-                                  <b>Motivo de null:</b> {f.nullReason}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {expanded === item.id && (
-                <div className="prompt-stage-list">
-                  <div className="prompt-stage-heading">
-                    <div>
-                      <span className="eyebrow">
-                        STORYBOARD GOOGLE FLOW / {item.durationSeconds} SEC · {item.promptStages.length} CLIPS DE 15S · VERTICAL 9:16
-                      </span>
-                      <h3>Prompts autónomos por clip (con STYLE ANCHOR idéntico y continuidad)</h3>
-                    </div>
-                    <button
-                      type="button"
-                      className="text-action"
-                      onClick={() =>
-                        copy(
-                          item.promptStages
-                            .map(
-                              (stage) =>
-                                `=== CLIP ${String(stage.index).padStart(2, "0")} (${String(stage.startSeconds).padStart(2, "0")}–${String(stage.endSeconds).padStart(2, "0")}s) ===\n${stage.prompt}`,
-                            )
-                            .join("\n\n"),
-                          "Storyboard completo",
-                        )
-                      }
-                    >
-                      <Copy size={13} /> Copiar storyboard
-                    </button>
-                  </div>
-
-                  {item.promptStages.map((stage) => {
-                    const voWords =
-                      stage.voiceoverWordCount ?? countWords(stage.voiceover ?? "");
-                    return (
-                      <div className="prompt-stage" key={stage.index}>
-                        <div className="prompt-stage-time">
-                          <b>CLIP {String(stage.index).padStart(2, "0")}</b>
-                          <span>
-                            {String(stage.startSeconds).padStart(2, "0")}—
-                            {String(stage.endSeconds).padStart(2, "0")}s
-                          </span>
-                          {voWords > 0 && (
-                            <small className="vo-word-pill">{voWords}/40 pal. VO</small>
-                          )}
-                        </div>
-                        <div className="prompt-stage-body">
-                          <pre className="flow-prompt-pre">{stage.prompt}</pre>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Copiar prompt ${stage.index}`}
-                          onClick={() => copy(stage.prompt, `Clip ${stage.index} para Google Flow`)}
-                        >
-                          <Copy size={13} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                  <p className="micro-note">
-                    Cada clip dura exactamente 15 segundos en formato vertical 9:16 sin marcas de agua, repite idéntico el bloque STYLE ANCHOR y mantiene el orden: STYLE ANCHOR → SHOT LIST → VOICEOVER (≤ 40 palabras) → ON-SCREEN SUBTITLES → AUDIO → TECHNICAL.
-                  </p>
-                </div>
-              )}
             </article>
           );
         })}
+
+        <button
+          type="button"
+          className="prompt-link-add-card"
+          onClick={openCreateModal}
+        >
+          <span className="prompt-link-add-icon">
+            <Plus size={24} />
+          </span>
+          <b>Añadir botón con enlace web</b>
+          <small>
+            Pon el enlace directo a tu ChatGPT, GPT personalizado, Google Flow o web de prompts y súbele o elígele cualquier logo.
+          </small>
+        </button>
       </div>
 
-      <div className="demo-note">
-        <span className="demo-dot" />{" "}
-        {category === "Ciencia"
-          ? currentRadarStatus === "demo"
-            ? "SEMILLAS DEMO EN CIENCIA"
-            : `RADAR CIENTÍFICO (${radarStatusLabel[currentRadarStatus]})`
-          : "EJEMPLOS LOCALES"}{" "}
-        <span>
-          {category === "Ciencia"
-            ? "Los datos ausentes o métricas sociales no verificadas se guardan siempre como null (nunca como 0). Estas propuestas requieren revisión humana antes de producir o publicar."
-            : "El potencial viral aún no está calculado con publicaciones reales; se reemplazará por señales observadas al conectar las APIs."}
-        </span>
-      </div>
-
-      {editing && (
-        <OpportunityEditor
-          item={editing}
-          onClose={() => setEditing(null)}
-          onSave={(updated) => {
-            onSave(updated);
-            setEditing(null);
-            notify("Oportunidad guardada.");
+      {(creatingNew || editingItem) && (
+        <PromptLinkEditorModal
+          initialItem={editingItem}
+          defaultCategory={selectedFilter}
+          onClose={() => {
+            setCreatingNew(false);
+            setEditingItem(null);
           }}
+          onSave={handleSaveItem}
+          notify={notify}
         />
       )}
     </>
   );
 }
 
-function OpportunityEditor({
-  item,
+function PromptLinkEditorModal({
+  initialItem,
+  defaultCategory,
   onClose,
   onSave,
+  notify,
 }: {
-  item: ContentOpportunity;
+  initialItem: PromptLinkItem | null;
+  defaultCategory: PromptLinkCategory;
   onClose: () => void;
-  onSave: (item: ContentOpportunity) => void;
+  onSave: (item: PromptLinkItem) => void;
+  notify: (message: string) => void;
 }) {
-  const [title, setTitle] = useState(item.title);
-  const [caption, setCaption] = useState(item.caption);
-  const [duration, setDuration] = useState(String(item.durationSeconds));
-  const [stages, setStages] = useState(item.promptStages);
-  const [status, setStatus] = useState(item.status);
-  const durationSeconds = clampDuration(duration, item.category);
-  const stageCount = Math.ceil(durationSeconds / 15);
+  const isEditing = Boolean(initialItem);
+  const [title, setTitle] = useState(initialItem?.title ?? "");
+  const [url, setUrl] = useState(initialItem?.url ?? "https://");
+  const [description, setDescription] = useState(initialItem?.description ?? "");
+  const [category, setCategory] = useState<PromptLinkCategory>(
+    initialItem?.category ?? defaultCategory ?? "Todas",
+  );
+  const [logoMode, setLogoMode] = useState<PromptLogoMode>(
+    initialItem?.logoMode ?? "custom",
+  );
+  const [presetBrand, setPresetBrand] = useState<BrandKind>(
+    initialItem?.presetBrand ?? "chatgpt",
+  );
+  const [customLogoUrl, setCustomLogoUrl] = useState(
+    initialItem?.customLogoUrl ?? "",
+  );
+  const [badgeText, setBadgeText] = useState(initialItem?.badgeText ?? "GPT");
+  const [bgColor, setBgColor] = useState(initialItem?.bgColor ?? "");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [error, setError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onClose();
-      }
+      if (event.key === "Escape") onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  function adjustDuration(value: string) {
-    setDuration(value);
-    const seconds = clampDuration(value, item.category);
-    const templates = createPromptStages(`${title}: ${caption}`, seconds, item.language);
-    setStages((prev) =>
-      templates.map((stage, index) => ({
-        ...stage,
-        prompt: prev[index]?.prompt ?? stage.prompt,
-      })),
-    );
+  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("Selecciona un archivo de imagen válido (PNG, JPG, SVG, WEBP, GIF).");
+      return;
+    }
+    setUploadingLogo(true);
+    setError("");
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, 128);
+      setCustomLogoUrl(dataUrl);
+      setLogoMode("custom");
+      notify("Logo cargado correctamente.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo procesar la imagen.");
+    } finally {
+      setUploadingLogo(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     const trimmedTitle = title.trim();
-    if (!trimmedTitle) return;
-    onSave({
-      ...item,
+    if (!trimmedTitle) {
+      setError("Escribe un nombre para el botón.");
+      return;
+    }
+    const normalizedUrl = normalizePromptLinkUrl(url);
+    if (normalizedUrl === "https://" || !normalizedUrl.includes(".")) {
+      setError("Introduce un enlace web válido (por ejemplo: https://chatgpt.com/...).");
+      return;
+    }
+
+    const effectiveLogoMode: PromptLogoMode =
+      logoMode === "custom" && !customLogoUrl.trim() ? "favicon" : logoMode;
+
+    const now = new Date().toISOString();
+    const saved = normalizePromptLinkItem({
+      id: initialItem?.id ?? `link-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       title: trimmedTitle,
-      caption,
-      durationSeconds,
-      promptStages: stages,
-      status,
+      url: normalizedUrl,
+      description: description.trim(),
+      category,
+      logoMode: effectiveLogoMode,
+      presetBrand,
+      customLogoUrl: customLogoUrl.trim(),
+      badgeText: badgeText.trim() || trimmedTitle.slice(0, 3).toUpperCase(),
+      bgColor,
+      createdAt: initialItem?.createdAt ?? now,
+      updatedAt: now,
     });
+
+    onSave(saved);
   }
+
+  const previewUrl = normalizePromptLinkUrl(url);
+  const previewDomain = extractDomainFromUrl(previewUrl) || "tu-enlace.com";
+  const effectivePreviewMode: PromptLogoMode =
+    logoMode === "custom" && !customLogoUrl.trim() ? "preset" : logoMode;
 
   return (
     <div
@@ -849,105 +413,300 @@ function OpportunityEditor({
       }}
     >
       <form
-        className="new-editor"
+        className="new-editor prompt-link-editor"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="opportunity-editor-title"
+        aria-labelledby="prompt-link-editor-title"
         onSubmit={handleSubmit}
       >
         <div className="new-editor-head">
           <div>
-            <span className="eyebrow">EDITAR / {item.category.toUpperCase()}</span>
-            <h2 id="opportunity-editor-title">
-              Oportunidad <span>#{item.id}</span>
+            <span className="eyebrow">
+              {isEditing ? "EDITAR BOTÓN DE ENLACE" : "NUEVO BOTÓN DE ENLACE"}
+            </span>
+            <h2 id="prompt-link-editor-title">
+              {isEditing ? "Personalizar botón y logo" : "Añadir botón con enlace web"}
             </h2>
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            aria-label="Cerrar"
+          >
             <X size={17} />
           </button>
         </div>
-        <label>
-          Título
-          <input
-            value={title}
-            maxLength={200}
-            required
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </label>
-        <label>
-          Caption
-          <textarea
-            rows={4}
-            maxLength={2200}
-            value={caption}
-            onChange={(event) => setCaption(event.target.value)}
-          />
-        </label>
+
+        {/* Vista previa en tiempo real */}
+        <div className="prompt-link-preview-box">
+          <span className="eyebrow">VISTA PREVIA DEL BOTÓN</span>
+          <div className="prompt-link-preview-card">
+            <CustomPromptLogo
+              logoMode={effectivePreviewMode}
+              presetBrand={presetBrand}
+              customLogoUrl={customLogoUrl}
+              badgeText={badgeText}
+              bgColor={bgColor}
+              siteUrl={previewUrl}
+              title={title || "Mi Sistema"}
+              size="lg"
+            />
+            <div className="prompt-link-body">
+              <div className="prompt-link-meta">
+                <span className="prompt-link-section-pill">
+                  {category === "Todas" ? "GLOBAL · TODAS" : category.toUpperCase()}
+                </span>
+                <span className="prompt-link-domain">
+                  <Globe size={11} /> {previewDomain}
+                </span>
+              </div>
+              <h3>{title.trim() || "Nombre de tu botón / sistema"}</h3>
+              <p>{description.trim() || previewUrl}</p>
+            </div>
+            <span className="prompt-link-open-badge">
+              <span>Abrir</span>
+              <ArrowUpRight size={15} />
+            </span>
+          </div>
+        </div>
+
         <div className="editor-row">
           <label>
-            Duración del vídeo
-            {item.category === "Ciencia" ? (
-              <select value={String(durationSeconds)} onChange={(event) => adjustDuration(event.target.value)}>
-                <option value="15">15 segundos (1 clip Flow)</option>
-                <option value="30">30 segundos (2 clips Flow)</option>
-                <option value="45">45 segundos (3 clips Flow)</option>
-              </select>
-            ) : (
-              <input
-                type="number"
-                min="15"
-                max="600"
-                step="1"
-                required
-                value={duration}
-                onChange={(event) => adjustDuration(event.target.value)}
-              />
-            )}
+            Nombre del botón
+            <input
+              value={title}
+              maxLength={120}
+              required
+              placeholder="Ej: Radar Científico · ChatGPT"
+              onChange={(event) => {
+                setError("");
+                setTitle(event.target.value);
+              }}
+            />
           </label>
           <label>
-            Estado
+            Sección donde mostrarlo
             <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value as ContentOpportunity["status"])}
+              value={category}
+              onChange={(event) =>
+                setCategory(event.target.value as PromptLinkCategory)
+              }
             >
-              <option>Nueva</option>
-              <option>En producción</option>
-              <option>Publicada</option>
+              <option value="Todas">Todas las secciones (Global)</option>
+              {(contentCategories as ContentCategory[]).map((cat) => (
+                <option key={cat} value={cat}>
+                  Solo en {cat} (y vista Todas)
+                </option>
+              ))}
             </select>
           </label>
         </div>
-        <div className="editor-stage-count">
-          <ArrowDownToLine size={14} />
-          <span>{stageCount} prompts · 15 segundos por etapa</span>
-          <small>Duración total: {durationSeconds}s</small>
+
+        <label>
+          Enlace web (URL destino)
+          <input
+            type="text"
+            value={url}
+            required
+            placeholder="https://chatgpt.com/g/... o cualquier dirección web"
+            onChange={(event) => {
+              setError("");
+              setUrl(event.target.value);
+            }}
+          />
+        </label>
+
+        <label>
+          Descripción o nota corta (opcional)
+          <input
+            value={description}
+            maxLength={240}
+            placeholder="Ej: Abre mi GPT paralelo que me genera los prompts listos"
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+
+        <div className="logo-picker-section">
+          <div className="logo-picker-head">
+            <span className="eyebrow">LOGO DEL BOTÓN · ELIGE O SUBE EL QUE QUIERAS</span>
+            <div className="logo-mode-tabs" role="tablist" aria-label="Tipo de logo">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={logoMode === "custom"}
+                className={logoMode === "custom" ? "active" : ""}
+                onClick={() => setLogoMode("custom")}
+              >
+                <ImagePlus size={13} /> Subir imagen / URL
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={logoMode === "preset"}
+                className={logoMode === "preset" ? "active" : ""}
+                onClick={() => setLogoMode("preset")}
+              >
+                <Sparkles size={13} /> Logos integrados
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={logoMode === "favicon"}
+                className={logoMode === "favicon" ? "active" : ""}
+                onClick={() => setLogoMode("favicon")}
+              >
+                <Globe size={13} /> Icono de la web
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={logoMode === "badge"}
+                className={logoMode === "badge" ? "active" : ""}
+                onClick={() => setLogoMode("badge")}
+              >
+                <Type size={13} /> Texto / Emoji
+              </button>
+            </div>
+          </div>
+
+          {logoMode === "custom" && (
+            <div className="logo-custom-panel">
+              <div className="logo-upload-row">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only-file-input"
+                  onChange={handleFileChange}
+                />
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={uploadingLogo}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} />
+                  {uploadingLogo
+                    ? "Procesando imagen…"
+                    : "Subir logo desde tu dispositivo (PNG, JPG, SVG, WEBP)"}
+                </button>
+                {customLogoUrl && (
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => setCustomLogoUrl("")}
+                  >
+                    Quitar imagen
+                  </button>
+                )}
+              </div>
+
+              <label>
+                O pega la URL directa de cualquier imagen / logo
+                <input
+                  type="text"
+                  value={customLogoUrl.startsWith("data:") ? "" : customLogoUrl}
+                  placeholder={
+                    customLogoUrl.startsWith("data:")
+                      ? "Imagen subida desde tu dispositivo (lista para guardar)"
+                      : "https://ejemplo.com/mi-logo.png"
+                  }
+                  onChange={(event) => {
+                    setError("");
+                    setCustomLogoUrl(event.target.value);
+                  }}
+                />
+              </label>
+              {customLogoUrl.startsWith("data:") && (
+                <small className="logo-uploaded-hint">
+                  <Check size={12} /> Imagen personalizada cargada desde tu dispositivo.
+                </small>
+              )}
+            </div>
+          )}
+
+          {logoMode === "preset" && (
+            <div className="logo-preset-grid">
+              {PRESET_BRAND_OPTIONS.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.id}
+                  className={`logo-preset-option ${presetBrand === opt.id ? "is-selected" : ""}`}
+                  onClick={() => setPresetBrand(opt.id)}
+                >
+                  <BrandLogo brand={opt.id} size="sm" bgColor={bgColor || undefined} />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {logoMode === "favicon" && (
+            <div className="logo-favicon-panel">
+              <p>
+                Se usará automáticamente el favicon oficial del dominio que pongas en el enlace (
+                <code>{previewDomain}</code>).
+              </p>
+            </div>
+          )}
+
+          {logoMode === "badge" && (
+            <div className="logo-badge-panel">
+              <label>
+                Iniciales o Emoji (1–3 caracteres)
+                <input
+                  value={badgeText}
+                  maxLength={4}
+                  placeholder="Ej: GPT, 🔬, 🎮, ⚡"
+                  onChange={(event) => setBadgeText(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="logo-color-row">
+            <span>Color de fondo del icono (opcional):</span>
+            <div className="logo-color-swatches">
+              {COLOR_SWATCHES.map((swatch) => (
+                <button
+                  type="button"
+                  key={swatch.label}
+                  className={`color-swatch-btn ${bgColor === swatch.value ? "is-selected" : ""}`}
+                  style={{
+                    background:
+                      swatch.value ||
+                      "linear-gradient(135deg, #11110f 0%, #2147ff 50%, #10a37f 100%)",
+                  }}
+                  title={swatch.label}
+                  aria-label={swatch.label}
+                  onClick={() => setBgColor(swatch.value)}
+                />
+              ))}
+              <label className="color-picker-custom" title="Elegir cualquier color">
+                <input
+                  type="color"
+                  value={bgColor && bgColor.startsWith("#") ? bgColor : "#2147ff"}
+                  onChange={(event) => setBgColor(event.target.value)}
+                />
+                <span>Color a medida</span>
+              </label>
+            </div>
+          </div>
         </div>
-        <div className="editor-prompts">
-          {stages.map((stage, index) => (
-            <label key={stage.index}>
-              <span>
-                CLIP {String(stage.index).padStart(2, "0")} · {stage.startSeconds}–{stage.endSeconds}s
-              </span>
-              <textarea
-                rows={6}
-                value={stage.prompt}
-                onChange={(event) =>
-                  setStages((all) =>
-                    all.map((current, i) =>
-                      i === index ? { ...current, prompt: event.target.value } : current,
-                    ),
-                  )
-                }
-              />
-            </label>
-          ))}
-        </div>
+
+        {error && (
+          <p className="profile-error" role="alert">
+            {error}
+          </p>
+        )}
+
         <div className="new-editor-foot">
           <button type="button" className="button secondary" onClick={onClose}>
             Cancelar
           </button>
           <button type="submit" className="button primary">
-            <Save size={14} /> Guardar cambios
+            <Save size={14} /> {isEditing ? "Guardar cambios" : "Añadir botón"}
           </button>
         </div>
       </form>

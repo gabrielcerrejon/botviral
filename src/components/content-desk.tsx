@@ -7,6 +7,7 @@ import {
   Bell,
   ChartNoAxesColumnIncreasing,
   Clapperboard,
+  Download,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -21,7 +22,6 @@ import { SectionsPage } from "@/features/sections-page";
 import { StatisticsPage } from "@/features/statistics-page";
 import type { AppSection, UserSettings } from "@/lib/app-types";
 import {
-  createDailyOpportunities,
   madridDateKey,
   type ContentCategory,
   type ContentOpportunity,
@@ -35,13 +35,20 @@ import {
 } from "@/lib/firebase-schema";
 import { normalizeFlowAccounts } from "@/lib/flow-accounts";
 import {
-  createDefaultDailyRadarDocument,
-  opportunityRepository,
   syncUserWorkspaceToFirestore,
   userSettingsRepository,
 } from "@/lib/opportunity-repository";
-import type { SourceRecord } from "@/lib/provider-contracts";
-import type { DailyRadarDocument } from "@/lib/science-radar";
+import {
+  createStarterPromptLinks,
+  promptLinksRepository,
+  type PromptLinkCategory,
+  type PromptLinkItem,
+} from "@/lib/prompt-links";
+
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
 
 const pages: { label: AppSection; icon: typeof LayoutDashboard }[] = [
   { label: "Dashboard", icon: LayoutDashboard },
@@ -52,11 +59,11 @@ const pages: { label: AppSection; icon: typeof LayoutDashboard }[] = [
 
 export default function ContentDesk() {
   const [active, setActive] = useState<AppSection>("Dashboard");
-  const [selectedDateKey, setSelectedDateKey] = useState<string>(() => madridDateKey());
-  const [availableDates, setAvailableDates] = useState<string[]>(() => [madridDateKey()]);
-  const [dailyRadarDoc, setDailyRadarDoc] = useState<DailyRadarDocument | null>(null);
-  const [radarRunning, setRadarRunning] = useState(false);
-  const [opportunities, setOpportunities] = useState<ContentOpportunity[]>([]);
+  const [selectedDateKey] = useState<string>(() => madridDateKey());
+  const [opportunities] = useState<ContentOpportunity[]>([]);
+  const [promptLinks, setPromptLinks] = useState<PromptLinkItem[]>(() =>
+    createStarterPromptLinks(),
+  );
   const [settings, setSettings] = useState<UserSettings>(defaultUserSettings);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!isFirebaseClientConfigured || !firebaseAuth);
@@ -67,7 +74,9 @@ export default function ContentDesk() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [initialCategory, setInitialCategory] = useState<ContentCategory>("Personal");
+  const [initialCategory, setInitialCategory] = useState<PromptLinkCategory>("Todas");
+  const [installPromptEvent, setInstallPromptEvent] =
+    useState<BeforeInstallPromptEvent | null>(null);
   const topActionsRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<number | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -75,6 +84,30 @@ export default function ContentDesk() {
 
   const activeUid = authUser ? authUser.uid : LOCAL_GUEST_UID;
   const loaded = loadedForUid === activeUid;
+
+  // Register PWA service worker and listen for install prompt
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+
+    function handleBeforeInstallPrompt(event: Event) {
+      event.preventDefault();
+      setInstallPromptEvent(event as BeforeInstallPromptEvent);
+    }
+
+    function handleAppInstalled() {
+      setInstallPromptEvent(null);
+    }
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     if (!firebaseAuth) {
@@ -97,10 +130,8 @@ export default function ContentDesk() {
     setLoadedForUid(null);
 
     async function hydrateUserWorkspace() {
-      const dateKey = selectedDateKey || madridDateKey();
-      const [dailyDoc, datesList, settingsResult] = await Promise.all([
-        opportunityRepository.loadDailyDocument(dateKey, activeUid),
-        opportunityRepository.listAvailableDates(activeUid),
+      const [linksList, settingsResult] = await Promise.all([
+        promptLinksRepository.loadLinks(activeUid),
         userSettingsRepository.loadSettings(
           activeUid,
           authUser ? { displayName: authUser.displayName, email: authUser.email } : undefined,
@@ -108,9 +139,7 @@ export default function ContentDesk() {
       ]);
       if (cancelled) return;
 
-      setDailyRadarDoc(dailyDoc);
-      setOpportunities(dailyDoc.items ?? createDailyOpportunities(dateKey));
-      setAvailableDates(datesList);
+      setPromptLinks(linksList);
       setSettings({
         ...settingsResult.settings,
         userId: normalizeUserId(activeUid),
@@ -126,12 +155,7 @@ export default function ContentDesk() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, authUser, guestMode, activeUid, selectedDateKey]);
-
-  useEffect(() => {
-    if (!loaded || !opportunities.length) return;
-    void opportunityRepository.saveDaily(selectedDateKey, opportunities, activeUid);
-  }, [opportunities, loaded, activeUid, selectedDateKey]);
+  }, [authReady, authUser, guestMode, activeUid]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -223,88 +247,32 @@ export default function ContentDesk() {
   }
 
   function navigate(page: AppSection, category?: ContentCategory) {
-    if (category) setInitialCategory(category);
+    if (category) {
+      setInitialCategory(category);
+    } else if (page === "Secciones") {
+      setInitialCategory("Todas");
+    }
     setNotificationsOpen(false);
     setMobileNavOpen(false);
     setActive(page);
   }
 
-  async function handleSelectDate(nextDateKey: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDateKey)) return;
-    setSelectedDateKey(nextDateKey);
+  function handleSavePromptLinks(nextLinks: PromptLinkItem[]) {
+    setPromptLinks(nextLinks);
+    void promptLinksRepository.saveLinks(activeUid, nextLinks);
   }
 
-  async function handleRunScienceRadar(targetDateKey = selectedDateKey) {
-    if (radarRunning) return;
-    setRadarRunning(true);
-    setDailyRadarDoc((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: "en_ejecucion",
-            languageStatus: { es: "en_ejecucion", en: "en_ejecucion" },
-          }
-        : createDefaultDailyRadarDocument(targetDateKey, activeUid, opportunities),
-    );
-
+  async function handleInstallApp() {
+    if (!installPromptEvent) return;
     try {
-      const res = await fetch("/api/cron/science-radar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: activeUid,
-          dateKey: targetDateKey,
-          existingDoc: dailyRadarDoc,
-          existingItems: opportunities,
-        }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        document?: DailyRadarDocument;
-        observations?: SourceRecord[];
-        serverFirestoreSynced?: boolean;
-        serverFirestoreError?: string | null;
-      };
-
-      if (!res.ok || !data.ok || !data.document) {
-        throw new Error(data.error || `Error HTTP ${res.status} al ejecutar el radar científico.`);
+      await installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice;
+      if (choice.outcome === "accepted") {
+        setInstallPromptEvent(null);
+        notify("BotViral instalada como Web App.");
       }
-
-      const saveRes = await opportunityRepository.saveDailyDocument(
-        data.document,
-        activeUid,
-        data.observations ?? [],
-      );
-      const datesList = await opportunityRepository.listAvailableDates(activeUid);
-
-      setDailyRadarDoc(data.document);
-      setOpportunities(data.document.items);
-      setAvailableDates(datesList);
-      const isSynced = Boolean(saveRes.syncedWithFirestore || data.serverFirestoreSynced);
-      setFirestoreSynced(isSynced);
-      if (!isSynced && authUser) {
-        setFirestoreError(saveRes.firestoreError || data.serverFirestoreError || "");
-      }
-
-      notify(
-        `Radar científico (${targetDateKey}): ${data.document.savedIdeasCount.es} ES + ${data.document.savedIdeasCount.en} EN · Estado: ${data.document.status.toUpperCase()}`,
-      );
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : "Fallo ejecutando el radar científico.";
-      setDailyRadarDoc((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: "fallida",
-              errors: [...prev.errors, errMsg],
-            }
-          : null,
-      );
-      notify(errMsg);
-    } finally {
-      setRadarRunning(false);
+    } catch {
+      notify("Puedes instalar la app desde el menú del navegador («Instalar aplicación» o «Añadir a pantalla de inicio»).");
     }
   }
 
@@ -322,16 +290,18 @@ export default function ContentDesk() {
   }
 
   async function handleSyncFirestore() {
-    const res = await syncUserWorkspaceToFirestore(
-      activeUid,
-      settings,
-      selectedDateKey,
-      opportunities,
-      dailyRadarDoc ?? undefined,
-    );
+    const [res] = await Promise.all([
+      syncUserWorkspaceToFirestore(
+        activeUid,
+        settings,
+        selectedDateKey,
+        opportunities,
+      ),
+      promptLinksRepository.saveLinks(activeUid, promptLinks),
+    ]);
     setFirestoreSynced(res.ok);
     setFirestoreError(res.ok ? "" : res.error ?? "error");
-    notify(res.ok ? "Colecciones sincronizadas en Firestore." : res.error ?? "Error al sincronizar.");
+    notify(res.ok ? "Colecciones y botones sincronizados en Firestore." : res.error ?? "Error al sincronizar.");
   }
 
   if (isFirebaseClientConfigured && !authReady) {
@@ -360,7 +330,7 @@ export default function ContentDesk() {
     ? firestoreSynced
       ? "FIRESTORE · ACTIVO"
       : "FIRESTORE · PENDIENTE"
-    : "MODO DEMO LOCAL";
+    : "GUARDADO LOCAL";
 
   return (
     <div className="shell">
@@ -409,7 +379,7 @@ export default function ContentDesk() {
               >
                 <Icon size={18} strokeWidth={1.8} />
                 <span>{label}</span>
-                {label === "Secciones" && opportunities.length > 0 && <em>{opportunities.length}</em>}
+                {label === "Secciones" && promptLinks.length > 0 && <em>{promptLinks.length}</em>}
               </button>
             ))}
           </nav>
@@ -417,10 +387,14 @@ export default function ContentDesk() {
         <div className="sidebar-system">
           <div className="sidebar-system-mark">
             <Activity size={15} />
-            <span>DAILY CONTENT ENGINE</span>
+            <span>PROMPT SYSTEMS HUB</span>
           </div>
-          <b>{loaded ? `${opportunities.length} oportunidades (${selectedDateKey})` : "Preparando el panel"}</b>
-          <p>Tres secciones · dos idiomas · cinco ideas diarias.</p>
+          <b>
+            {loaded
+              ? `${promptLinks.length} ${promptLinks.length === 1 ? "enlace configurado" : "enlaces configurados"}`
+              : "Preparando el panel"}
+          </b>
+          <p>Accesos directos con tus propios logos a ChatGPT, Flow y sistemas de prompts.</p>
           <div className="sidebar-system-bar">
             <i />
           </div>
@@ -455,6 +429,17 @@ export default function ContentDesk() {
             </div>
           </div>
           <div className="top-actions" ref={topActionsRef}>
+            {installPromptEvent && (
+              <button
+                type="button"
+                className="topbar-auth-btn"
+                onClick={handleInstallApp}
+                title="Instalar BotViral como Web App"
+              >
+                <Download size={14} />
+                <span>Instalar App</span>
+              </button>
+            )}
             <button
               type="button"
               className="icon-button bell"
@@ -499,10 +484,10 @@ export default function ContentDesk() {
             ) : null}
             {notificationsOpen && (
               <div className="header-popover notifications-popover">
-                <strong>Resumen de hoy ({selectedDateKey})</strong>
-                <button type="button" onClick={() => navigate("Secciones", "Ciencia")}>
-                  <b>Radar Científico · ES / EN</b>
-                  <span>Cosas de listos / Smart Things to Say on a First Date.</span>
+                <strong>Accesos rápidos ({selectedDateKey})</strong>
+                <button type="button" onClick={() => navigate("Secciones")}>
+                  <b>Botones de sistemas de prompts ({promptLinks.length})</b>
+                  <span>Añade o edita enlaces directos y logos en Secciones.</span>
                 </button>
                 <button type="button" onClick={() => navigate("Estadísticas")}>
                   <b>Estado de APIs y evolución</b>
@@ -518,34 +503,25 @@ export default function ContentDesk() {
               <span className="live-dot" /> Preparando tus secciones…
             </div>
           ) : active === "Dashboard" ? (
-            <DashboardPage opportunities={opportunities} flowAccounts={settings.flowAccounts} go={navigate} />
+            <DashboardPage
+              promptLinks={promptLinks}
+              flowAccounts={settings.flowAccounts}
+              go={navigate}
+            />
           ) : active === "Secciones" ? (
             <SectionsPage
-              opportunities={opportunities}
+              promptLinks={promptLinks}
               initialCategory={initialCategory}
-              selectedDateKey={selectedDateKey}
-              availableDates={availableDates}
-              dailyRadarDoc={dailyRadarDoc}
-              radarRunning={radarRunning}
-              onSelectDate={handleSelectDate}
-              onRunScienceRadar={handleRunScienceRadar}
-              onSave={(updated) => {
-                setOpportunities((all) => all.map((item) => (item.id === updated.id ? updated : item)));
-                setDailyRadarDoc((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
-                        updatedAt: new Date().toISOString(),
-                      }
-                    : prev,
-                );
-                void opportunityRepository.saveOpportunityItem(activeUid, updated);
-              }}
+              onSaveLinks={handleSavePromptLinks}
               notify={notify}
             />
           ) : active === "Estadísticas" ? (
-            <StatisticsPage opportunities={opportunities} settings={settings} go={navigate} notify={notify} />
+            <StatisticsPage
+              opportunities={opportunities}
+              settings={settings}
+              go={navigate}
+              notify={notify}
+            />
           ) : (
             <ProfilePage
               settings={settings}

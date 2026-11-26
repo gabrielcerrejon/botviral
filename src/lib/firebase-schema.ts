@@ -59,6 +59,8 @@ export const firestorePaths = {
     `users/${uid}/dailyOpportunities/${dateKey}/observations/${observationId}`,
   opportunities: (uid: string) => `users/${uid}/opportunities`,
   opportunityDoc: (uid: string, opportunityId: string) => `users/${uid}/opportunities/${opportunityId}`,
+  promptLinks: (uid: string) => `users/${uid}/promptLinks`,
+  promptLinkDoc: (uid: string, linkId: string) => `users/${uid}/promptLinks/${linkId}`,
   analyticsSnapshots: (uid: string) => `users/${uid}/analyticsSnapshots`,
 };
 

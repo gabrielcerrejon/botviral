@@ -358,8 +358,7 @@ export function ProfilePage({
             <li><Database size={13}/> <code>{firestorePaths.userDoc(normalizedUid)}</code></li>
             <li><Database size={13}/> <code>{firestorePaths.socialAccounts(normalizedUid)}</code></li>
             <li><Database size={13}/> <code>{firestorePaths.flowAccounts(normalizedUid)}</code></li>
-            <li><Database size={13}/> <code>{firestorePaths.dailyOpportunities(normalizedUid, "YYYY-MM-DD")}</code></li>
-            <li><Database size={13}/> <code>{firestorePaths.opportunities(normalizedUid)}</code></li>
+            <li><Database size={13}/> <code>{firestorePaths.promptLinks(normalizedUid)}</code></li>
             <li><Database size={13}/> <code>{firestorePaths.analyticsSnapshots(normalizedUid)}</code></li>
           </ul>
           <button type="button" className="button secondary compact" onClick={copyFirestoreSchema}>

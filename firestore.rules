@@ -535,6 +535,20 @@ service cloud.firestore {
           isValidAnalyticsSnapshot(request.resource.data, userId, snapshotId) &&
           areImmutableFieldsUnchanged(['id', 'userId']);
       }
+
+      match /promptLinks/{linkId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          hasRequiredFields(['id', 'userId', 'title', 'url', 'category', 'logoMode', 'updatedAt']) &&
+          validString(request.resource.data.id, 1, 120) &&
+          request.resource.data.id == linkId &&
+          validString(request.resource.data.userId, 1, 128) &&
+          request.resource.data.userId == userId &&
+          validString(request.resource.data.title, 1, 160) &&
+          validString(request.resource.data.url, 4, 2000) &&
+          request.resource.data.category in ['Todas', 'Personal', 'Ciencia', 'Videojuegos'] &&
+          request.resource.data.logoMode in ['preset', 'custom', 'favicon', 'badge'];
+      }
     }
   }
 }
